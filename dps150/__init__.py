@@ -2,5 +2,5 @@
 from .device import DPS150, list_ports
 from .simulator import SimulatedPort
 
-__version__ = "1.0.2"
+__version__ = "1.1.0"
 __all__ = ["DPS150", "SimulatedPort", "list_ports", "__version__"]

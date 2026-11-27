@@ -17,6 +17,73 @@ C_BAD = "#ff4d6d"
 
 MONO = "'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace"
 
+# zone colours: every functional area of the UI gets its own hue, used as a
+# light tint on its panels plus a stronger accent on titles and key controls
+C_STEEL = "#6f8fd8"   # manual control column
+C_VIOLET = "#a78bfa"  # sequencer, simulator
+C_ORANGE = "#ff8a4c"  # smoke test
+C_TEAL = "#2dd4bf"    # analysis
+
+ZONES = {
+    "chart": ACCENT,
+    "analysis": C_TEAL,
+    "sequencer": C_VIOLET,
+    "iv": C_I,
+    "emulator": C_OK,
+    "profiler": ACCENT,
+    "smoke": C_ORANGE,
+    "charger": C_V,
+    "settings": C_STEEL,
+    "console": MUTED,
+}
+
+
+def mix(c1: str, c2: str, t: float) -> str:
+    """Blend two hex colours: t = share of c1 (0..1)."""
+    a, b = c1.lstrip("#"), c2.lstrip("#")
+    ch = [round(int(a[k:k + 2], 16) * t + int(b[k:k + 2], 16) * (1 - t)) for k in (0, 2, 4)]
+    return "#" + "".join(f"{x:02x}" for x in ch)
+
+
+def on_color(hue: str) -> str:
+    """Readable text colour on a solid fill of ``hue``."""
+    h = hue.lstrip("#")
+    r, g, b = (int(h[k:k + 2], 16) for k in (0, 2, 4))
+    return BG if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
+
+
+def card_qss(hue: str, strength: float = 0.08, selector: str = "QFrame#card") -> str:
+    """Tinted card: hue-washed background, hue-tinted border and a solid accent strip on top."""
+    return (f"{selector} {{ background: {mix(hue, PANEL, strength)}; border: 1px solid {mix(hue, BORDER, 0.35)};"
+            f" border-top: 3px solid {mix(hue, PANEL, 0.85)}; border-radius: 14px; }}")
+
+
+def zone_qss(hue: str) -> str:
+    """Style sheet for a whole tab page / group: panels, titles and key controls in the zone hue."""
+    fill_hover = mix(hue, "#ffffff", 0.85)
+    return f"""
+QGroupBox {{
+    background: {mix(hue, PANEL, 0.07)}; border: 1px solid {mix(hue, BORDER, 0.35)};
+    border-top: 3px solid {mix(hue, PANEL, 0.8)}; border-radius: 10px; margin-top: 6px;
+    padding: 30px 10px 10px 10px;
+}}
+QGroupBox::title {{
+    color: {hue}; subcontrol-origin: padding; subcontrol-position: top left;
+    left: 12px; top: 8px; font-weight: 600; background: transparent;
+}}
+QPushButton#primary {{ background: {hue}; color: {on_color(hue)}; border: none; font-weight: 600; }}
+QPushButton#primary:hover {{ background: {fill_hover}; }}
+QProgressBar::chunk {{ background: {hue}; border-radius: 5px; }}
+QCheckBox::indicator:checked {{ background: {hue}; border-color: {hue}; }}
+QSlider::sub-page:horizontal {{ background: {hue}; border-radius: 3px; }}
+"""
+
+
+def tabs_qss(hue: str) -> str:
+    """Selected tab underline and the tab pane border follow the current zone."""
+    return (f"QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {hue}; }}"
+            f"QTabWidget::pane {{ border: 1px solid {mix(hue, BORDER, 0.4)}; border-top: 2px solid {mix(hue, PANEL, 0.6)}; }}")
+
 
 def apply(app):
     """Base font, dot as decimal separator, and the style sheet.

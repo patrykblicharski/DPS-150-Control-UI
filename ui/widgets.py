@@ -250,6 +250,7 @@ class Readout(QFrame):
         self.decimals = decimals
         self.color = color
         self.unit = unit
+        self.setStyleSheet(T.card_qss(color, 0.10))     # card washed in its own quantity colour
         self.setMinimumSize(150, 90)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         lay = QVBoxLayout(self)

@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.split, 1)
 
         ctrl = QWidget()
+        ctrl.setStyleSheet(T.card_qss(T.C_STEEL, 0.07))     # manual control zone: cool steel tint
         self.ctrl_grid = QGridLayout(ctrl)
         self.ctrl_grid.setContentsMargins(0, 0, 4, 0)
         self.ctrl_grid.setSpacing(10)
@@ -245,9 +246,17 @@ class MainWindow(QMainWindow):
             (self._build_settings_tab(), tr("🛡 Ustawienia"), tr("Zabezpieczenia, urządzenie, język, symulator"), True),
             (self._build_console_tab(), tr("⌨ Konsola"), tr("Podgląd surowych ramek protokołu"), True),
         ]
-        for w, title, tip, scroll_it in pages:
+        zones = ["chart", "analysis", "sequencer", "iv", "emulator", "profiler", "smoke", "charger", "settings", "console"]
+        self._tab_hues = []
+        for (w, title, tip, scroll_it), zone in zip(pages, zones):
+            hue = T.ZONES[zone]
+            if zone != "settings":            # settings groups get individual hues (see _build_settings_tab)
+                w.setStyleSheet(T.zone_qss(hue))
             k = self.tabs.addTab(self._scrollable(w) if scroll_it else w, title)
             self.tabs.setTabToolTip(k, tip)
+            self._tab_hues.append(hue)
+        self.tabs.currentChanged.connect(lambda k: self.tabs.setStyleSheet(T.tabs_qss(self._tab_hues[k])))
+        self.tabs.setStyleSheet(T.tabs_qss(self._tab_hues[0]))
         self._tool_splits = [self.analysis.split, self.seq.split, self.iv.split, self.emu.split,
                              self.profiler.split, self.smoke.split, self.charger.split]
         self.split.addWidget(self.tabs)
@@ -268,6 +277,7 @@ class MainWindow(QMainWindow):
         lay.setSpacing(14)
 
         prot = QGroupBox(tr("Zabezpieczenia"))
+        prot.setStyleSheet(T.zone_qss(T.C_BAD))
         f = QFormLayout(prot)
         self.prot_spins = {}
         spec = (("ovp", tr("OVP – przepięcie"), "V", 0, 31, 2,
@@ -296,6 +306,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(prot, 0, 0)
 
         disp = QGroupBox(tr("Urządzenie i aplikacja"))
+        disp.setStyleSheet(T.zone_qss(T.ACCENT))
         f2 = QFormLayout(disp)
         self.bright = QSlider(Qt.Horizontal)
         self.bright.setRange(1, 15)
@@ -328,6 +339,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(disp, 0, 1)
 
         self.sim_box = QGroupBox(tr("Symulator (tryb Demo)"))
+        self.sim_box.setStyleSheet(T.zone_qss(T.C_VIOLET))
         f3 = QFormLayout(self.sim_box)
         self.sim_mode = QComboBox()
         self.sim_mode.addItems([tr("Rezystor"), tr("Impulsy (MCU budzi się co 2 s)"), tr("Akumulator Li-ion 1S (ładowanie)")])
@@ -346,6 +358,7 @@ class MainWindow(QMainWindow):
         self.sim_box.setVisible(False)
 
         keys = QGroupBox(tr("Skróty klawiszowe"))
+        keys.setStyleSheet(T.zone_qss(T.MUTED))
         kl = QVBoxLayout(keys)
         for k, d in (("Ctrl+Space", tr("przełącz wyjście")), ("Esc", tr("natychmiast wyłącz wyjście i zatrzymaj automatykę")),
                      ("Ctrl+1…6", tr("przywołaj pamięć M1–M6")), ("Ctrl+M", tr("wstaw znacznik na wykresie")),
