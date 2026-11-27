@@ -1,1 +1,200 @@
-# DPS-150-Control-UI
+<div align="center">
+
+<img src="assets/icon.png" width="96" alt="DPS-150 Control icon">
+
+# DPS-150 Control
+
+**A modern desktop control & measurement suite for the FNIRSI DPS-150 programmable power supply.**
+
+[![CI / Build](https://github.com/patrykblicharski/DPS-150-Control-UI/actions/workflows/build.yml/badge.svg)](https://github.com/patrykblicharski/DPS-150-Control-UI/actions/workflows/build.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
+![UI](https://img.shields.io/badge/UI-English%20%7C%20Polski-5b8cff)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+<img src="docs/screenshots/01_chart.png" alt="Main window" width="900">
+
+</div>
+
+---
+
+## Contents
+
+- [Highlights](#highlights)
+- [Installation](#installation)
+- [Feature tour](#feature-tour)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Command-line options](#command-line-options)
+- [Building the Windows executable](#building-the-windows-executable)
+- [Development](#development)
+- [Protocol notes](#protocol-notes)
+- [Safety](#safety)
+- [Credits](#credits)
+- [License](#license)
+
+## Highlights
+
+- **Instrument-style dashboard** – large, glowing U / I / P readouts that scale with the window, CV/CC and protection status, input voltage, temperature, Ah/Wh counters.
+- **Fast, safe control** – mouse-wheel set points with selectable step, debounced writes, output toggle, and an **Esc panic button** that jumps the command queue to switch the output off.
+- **Live chart** with time windows, pause/zoom, crosshair readout, statistics, **markers**, real-time **CSV recording**, CSV/PNG export.
+- **Automation**: step sequencer with ramp/sine/square generator, **I-V curve tracer**, **battery emulator**, **power profiler with battery-life estimate**, **smoke test** for new boards and a **CC/CV battery charger**.
+- **Analysis** – overlay several recordings, time-weighted histograms and per-recording statistics.
+- **Device profiles**, memories M1–M6, protections (OVP/OCP/OPP/OTP/LVP), display brightness & beeper volume.
+- **Mini mode** – a small always-on-top readout window, plus a system-tray icon with notifications.
+- **Bilingual UI (English / Polski)** with an explanatory tooltip (ⓘ) on every setting.
+- **Responsive layout** – wide, compact (two columns above the chart) and narrow (stacked readouts) modes.
+- **Built-in simulator** speaking the real binary protocol – try everything without hardware (`--demo`).
+
+## Installation
+
+### Windows – ready-made executable
+
+Download **`DPS150-Control.exe`** from the [latest release](https://github.com/patrykblicharski/DPS-150-Control-UI/releases/latest)
+(or from the artifacts of the newest [CI run](https://github.com/patrykblicharski/DPS-150-Control-UI/actions/workflows/build.yml)) and run it.
+No Python installation is required. The DPS-150 uses the standard Windows USB CDC driver and appears as a `COM` port.
+
+### Windows – from source
+
+Requires [Python 3.10+](https://www.python.org/downloads/).
+
+```powershell
+git clone https://github.com/patrykblicharski/DPS-150-Control-UI.git
+cd DPS-150-Control-UI
+.\run.bat            # first run creates .venv and installs dependencies
+.\run.bat --demo     # start with the simulator
+```
+
+### Linux
+
+```bash
+git clone https://github.com/patrykblicharski/DPS-150-Control-UI.git
+cd DPS-150-Control-UI
+chmod +x start.sh
+./start.sh           # first run creates .venv and installs dependencies
+```
+
+The supply shows up as `/dev/ttyACM0`. To open it without root, add your user to the serial group and log in again:
+
+```bash
+sudo usermod -aG dialout $USER      # Debian / Ubuntu  (Arch: uucp)
+```
+
+On minimal systems Qt may need `libxcb-cursor0` (`sudo apt install libxcb-cursor0`).
+
+## Feature tour
+
+| | |
+|---|---|
+| <img src="docs/screenshots/05_battery_emulator.png" width="420"> | **Battery emulator** – the supply behaves like a discharging Li-ion, LiFePO4, NiMH, alkaline or lead-acid pack: output voltage follows the chemistry's OCV curve as charge is drawn, and sags with the internal resistance under load. Time acceleration (up to 3600×) and a BMS-style cut-off at 0 % let you test low-battery handling of your device in minutes. |
+| <img src="docs/screenshots/06_profiler.png" width="420"> | **Power profiler** – record a few duty cycles (wake → measure → transmit → sleep). The profiler splits active/idle phases (automatic or draggable threshold), reports average/peak current, duty cycle, period and charge per cycle, and estimates battery life. Because the DPS-150 resolves ~1 mA, µA sleep currents can be entered manually. |
+| <img src="docs/screenshots/07_smoke_test.png" width="420"> | **Smoke test** – safe first power-up of a freshly assembled board. The voltage ramps from 0 V while every step is checked against an abort current, a minimum load resistance (short detection) and CC limiting. Any violation switches the output off immediately; a pass/fail verdict with the expected current window is reported. |
+| <img src="docs/screenshots/08_charger.png" width="420"> | **CC/CV charger** – profiles for Li-ion, LiFePO4, NiMH (−ΔV detection) and lead-acid (absorption + float), pre-charge of deeply discharged cells, termination current, safety timer, confirmation dialog and live V/I/mAh/Wh tracking. |
+| <img src="docs/screenshots/02_analysis.png" width="420"> | **Analysis** – overlay CSV recordings or snapshots of the live session on a relative time axis, compare time-weighted histograms (e.g. idle vs. peak current) and statistics (mean, min, max, mAh, mWh). Markers are carried over. |
+| <img src="docs/screenshots/09_settings.png" width="420"> | **Settings** – protections, brightness/volume, device info, language switch and simulator load model (resistor, MCU-like pulses, Li-ion cell for charging). |
+
+Also included:
+
+- **Sequencer** – table of (U, I, time, output) steps with a generator for voltage/current ramps, sine and square waves; loops, JSON save/load.
+- **I-V curve** – CV or CC sweep with settling time, averaging, stop condition, overlaid runs, log scale and CSV export (U, I, R, P).
+- **Console** – decoded TX/RX frame log and a raw hex frame sender (checksum appended automatically).
+- **Device profiles** – named sets of V, I, OVP and OCP (e.g. *ESP32 / 3.3 V*), applied with one click; a confirmation appears if a profile would raise the voltage while the output is on.
+
+<details>
+<summary>Polish UI</summary>
+
+<img src="docs/screenshots/01_chart_pl.png" width="900" alt="Polish UI">
+
+</details>
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| `Ctrl+Space` | Toggle output |
+| `Esc` | Switch output off immediately and stop any automation |
+| `Ctrl+1` … `Ctrl+6` | Recall memory M1–M6 |
+| `Ctrl+M` | Insert a marker on the chart |
+| `Ctrl+R` | Start/stop CSV recording |
+| `Ctrl+P` | Pause/resume the chart |
+| `F5` | Read the full device state |
+
+## Command-line options
+
+| Option | Description |
+|---|---|
+| `--demo` | Connect to the built-in simulator on start |
+| `--lang en` / `--lang pl` | Force the UI language (otherwise the saved choice or the system locale is used) |
+| `--selftest` | Start headless in demo mode, verify telemetry and exit with code 0/1 (used by CI) |
+
+## Building the Windows executable
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python build_exe.py          # → dist\DPS150-Control.exe (single file, all dependencies bundled)
+```
+
+The [CI / Build workflow](.github/workflows/build.yml) runs the tests on Windows and Linux, builds the executable,
+verifies it with `--selftest` and uploads it as an artifact. Pushing a tag such as `v1.0.0` additionally attaches
+the executable to a GitHub Release.
+
+## Development
+
+```
+dps150/              hardware-independent core
+  protocol.py        frame building/parsing, register map, 0xFF state-dump decoder
+  device.py          threaded driver: reader + coalescing write queue, emergency off
+  simulator.py       in-memory DPS-150 emulator (resistor / pulse / battery loads)
+  battery.py         battery chemistry models (OCV curves, charge parameters)
+  analysis.py        power-profile analysis, battery-life estimate, CSV loader
+ui/                  PySide6 + pyqtgraph user interface
+  main_window.py     window, responsive layout, connection, tray, shortcuts
+  automation.py      base class for worker-thread automations (one at a time)
+  plot.py  tools.py  battery_tabs.py  test_tabs.py  analysis_tab.py  profiles.py  mini.py
+  i18n.py lang_en.py translation layer and English strings
+tools/extract_strings.py   lists UI strings that still need an English translation
+tests/               protocol, driver/simulator, analysis and i18n tests
+```
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest -q tests
+python tools/extract_strings.py     # check for untranslated UI strings
+```
+
+**Translations.** UI strings are written in Polish and wrapped in `tr()`; `ui/lang_en.py` maps them to English.
+A test fails when a string has no translation or its `{placeholders}` differ.
+
+## Protocol notes
+
+The DPS-150 is a USB CDC device (115200 8N1) with a memory-mapped register protocol:
+
+```
+TX  F1 <cmd> <reg> <len> <data…> <chk>      cmd: A1 get, B1 set, B0 baud, C1 session
+RX  F0 A1    <reg> <len> <data…> <chk>      chk = (reg + len + Σdata) & 0xFF
+```
+
+- Session: `F1 C1 00 01 01 02` (open), `F1 C1 00 01 00 01` (close); baud select `F1 B0 00 01 05 06`.
+- Floats are little-endian IEEE-754. `C1`/`C2` set points, `C3` measured V/I/P, `C5…D0` memories, `D1…D5` protections,
+  `DB` output, `DC` protection state, `DD` CV/CC, `D8…DA` Ah/Wh metering, `FF` 139-byte state dump.
+- Telemetry is pushed by the device; writes are spaced 50 ms apart and repeated writes to the same register are coalesced.
+
+The protocol is unofficial (reverse engineered by the projects listed under [Credits](#credits)).
+
+## Safety
+
+This software controls real power. Use current limits and protections appropriate for the connected load,
+supervise battery charging, and double-check chemistry and cell count before charging. The supply cannot sink current,
+and a battery left connected may back-feed the output. The authors accept no liability for damage – see the license.
+
+## Credits
+
+Protocol knowledge comes from these excellent open-source projects:
+
+- [cho45/fnirsi-dps-150](https://github.com/cho45/fnirsi-dps-150) – WebSerial controller and protocol documentation
+- [svenk123/dps150tool](https://github.com/svenk123/dps150tool) – command-line tool in C
+
+FNIRSI and DPS-150 are trademarks of their respective owner. This project is not affiliated with or endorsed by FNIRSI.
+
+## License
+
+[MIT](LICENSE) © 2026 Patryk Blicharski
