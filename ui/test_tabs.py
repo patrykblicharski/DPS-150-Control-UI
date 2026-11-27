@@ -63,6 +63,7 @@ class ProfilerTab(QWidget):
         row.addWidget(self.buf_btn)
         rf.addRow(row)
         self.rec_lbl = QLabel(tr("Gotowy"))
+        self.rec_lbl.setWordWrap(True)
         self.rec_lbl.setObjectName("muted")
         rf.addRow(self.rec_lbl)
         sl.addWidget(rec)
@@ -237,15 +238,20 @@ class ProfilerTab(QWidget):
         ma = lambda a: f"{a * 1000:.3f} mA" if a < 0.01 else f"{a * 1000:.1f} mA"
         v = self.vals
         v["i_avg"].setText(ma(pr.i_avg))
-        v["i_avg_ovr"].setText(ma(i_ovr) if ovr is not None else "—")
+        v["i_avg_ovr"].setText(ma(i_ovr) if ovr is not None and pr.phases else "—")
         v["i_max"].setText(ma(pr.i_max))
         v["p_avg"].setText(f"{pr.p_avg * 1000:.1f} mW")
-        v["i_active"].setText(ma(pr.i_active))
-        v["i_idle"].setText(ma(pr.i_idle))
-        v["duty"].setText(f"{pr.duty * 100:.1f} %")
-        v["cycles"].setText(str(pr.cycles))
-        v["period"].setText(f"{pr.period:.2f} s" if pr.period else "—")
-        v["active_len"].setText(f"{pr.active_len:.2f} s")
+        if not pr.phases:
+            for key in ("i_active", "i_idle", "duty", "cycles", "period", "active_len"):
+                v[key].setText("—")
+            self.rec_lbl.setText(tr("Nie wykryto faz pracy i uśpienia – pobór jest stały (różnice to szum pomiaru)."))
+        else:
+            v["i_active"].setText(ma(pr.i_active))
+            v["i_idle"].setText(ma(pr.i_idle))
+            v["duty"].setText(f"{pr.duty * 100:.1f} %")
+            v["cycles"].setText(str(pr.cycles))
+            v["period"].setText(f"{pr.period:.2f} s" if pr.period else "—")
+            v["active_len"].setText(f"{pr.active_len:.2f} s")
         v["per_cycle"].setText(f"{pr.mah_per_cycle * 1000:.1f} µAh" if pr.mah_per_cycle else "—")
         v["charge"].setText(f"{pr.charge_mah:.3f} mAh / {pr.energy_mwh:.2f} mWh")
         days = life / 24
@@ -328,6 +334,14 @@ class SmokeTestTab(AutomationTab):
                                                                 "brak zasilania części układu (— = nie sprawdzaj)."))
         add_row(f, tr("Oczekiwany prąd do"), self.i_max_ok, tr("Górna granica poprawnego poboru (— = nie sprawdzaj)."))
         f.addRow(self.keep_on)
+        self.power_cycle = with_tip(QCheckBox(tr("Szybki restart zasilania po teście")),
+                                    tr("Po zaliczonym teście wyjście zostanie na chwilę wyłączone i włączone ponownie. "
+                                       "Mikrokontrolery (np. ESP32) często nie startują przy powolnym narastaniu napięcia "
+                                       "w czasie testu i zostają w resecie – szybkie włączenie zapewnia poprawny start."))
+        self.power_cycle.setChecked(True)
+        self.keep_on.toggled.connect(self.power_cycle.setEnabled)
+        self.power_cycle.setEnabled(self.keep_on.isChecked())
+        f.addRow(self.power_cycle)
         sl.addWidget(box)
         sl.addWidget(self.run_controls(tr("▶ Start testu"), tr("Ustawia 0 V, włącza wyjście i powoli podnosi napięcie")))
         sl.addStretch()
@@ -376,7 +390,8 @@ class SmokeTestTab(AutomationTab):
         self._banner_style(T.C_WARN)
         return self.launch(self._run, self.v_target.value(), self.ramp.value(), self.steps.value(),
                            self.i_limit.value(), self.i_abort.value(), self.r_min.value(), self.hold.value(),
-                           self.i_min_ok.value(), self.i_max_ok.value(), self.keep_on.isChecked())
+                           self.i_min_ok.value(), self.i_max_ok.value(), self.keep_on.isChecked(),
+                           self.keep_on.isChecked() and self.power_cycle.isChecked())
 
     def _check(self, dev, u, i, i_abort, r_min):
         if i >= i_abort:
@@ -396,7 +411,7 @@ class SmokeTestTab(AutomationTab):
         self.verdict.emit(False, why)
         return tr("NIEZALICZONY: {w}", w=why)
 
-    def _run(self, dev, v_t, ramp, steps, i_lim, i_abort, r_min, hold, i_lo, i_hi, keep_on):
+    def _run(self, dev, v_t, ramp, steps, i_lim, i_abort, r_min, hold, i_lo, i_hi, keep_on, power_cycle=False):
         dev.set_output(False)
         dev.set_voltage(0.0)
         dev.set_current(i_lim)
@@ -444,6 +459,14 @@ class SmokeTestTab(AutomationTab):
             txt = tr("Średni pobór {i} mA przy {v} V", i=f"{i_avg * 1000:.1f}", v=f"{v_t:g}")
             self.log.emit("✓ " + txt)
             self.verdict.emit(True, txt)
+            if keep_on and power_cycle:
+                # measured on an ESP32 DevKit: after the slow ramp the MCU stays in reset (constant
+                # ~25 mA); switching the output off and on again gives the fast rise it needs
+                off_s = 1.0
+                self.log.emit(tr("Szybki restart zasilania (wyłączenie na {t} s)", t=f"{off_s:g}"))
+                dev.set_output(False)
+                self.wait(off_s)
+                dev.set_output(True)
             return tr("ZALICZONY: {t}", t=txt)
         finally:
             if dev.connected and not (passed and keep_on):

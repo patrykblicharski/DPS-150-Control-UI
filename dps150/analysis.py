@@ -42,6 +42,19 @@ class Profile:
     active_len: float = 0.0      # mean length of an active phase
     mah_per_cycle: float = 0.0
     active_spans: list = None    # [(t0, t1)]
+    phases: bool = True          # False: no distinct active/idle levels (constant draw)
+
+
+def has_two_levels(i: np.ndarray, min_gap: float = 0.002, rel_gap: float = 0.15) -> bool:
+    """True when the current has distinct low and high levels, not just noise.
+
+    The 10th/90th percentiles must differ by at least ``min_gap`` amps and by
+    ``rel_gap`` of the higher level (measured: a constant 26 mA load shows ~1 mA of noise).
+    """
+    if len(i) < 4:
+        return False
+    lo, hi = np.percentile(i, 10), np.percentile(i, 90)
+    return (hi - lo) >= max(min_gap, rel_gap * abs(hi))
 
 
 def analyse(t: np.ndarray, v: np.ndarray, i: np.ndarray, threshold: float | None = None) -> Profile:
@@ -56,6 +69,13 @@ def analyse(t: np.ndarray, v: np.ndarray, i: np.ndarray, threshold: float | None
     pr.i_avg = pr.charge_mah * 3.6 / pr.duration if pr.duration > 0 else float(i.mean())
     pr.p_avg = pr.energy_mwh * 3.6 / pr.duration if pr.duration > 0 else float(p.mean())
     pr.i_max, pr.i_min = float(i.max()), float(i.min())
+    if threshold is None and not has_two_levels(i):
+        # constant draw: splitting noise into "phases" would report fake cycles
+        pr.phases = False
+        pr.threshold = pr.i_max
+        pr.duty = 1.0
+        pr.i_active = pr.i_avg
+        return pr
     thr = auto_threshold(i) if threshold is None else threshold
     pr.threshold = thr
     active = i >= thr
@@ -96,7 +116,7 @@ def battery_life_h(capacity_mah: float, usable: float, i_avg_a: float) -> float:
 def average_with_idle_override(pr: Profile, idle_a: float | None) -> float:
     """Average current when the idle current is replaced by a known value
     (the DPS-150 cannot resolve µA sleep currents)."""
-    if idle_a is None:
+    if idle_a is None or not pr.phases:
         return pr.i_avg
     return pr.duty * pr.i_active + (1 - pr.duty) * idle_a
 

@@ -35,3 +35,13 @@ def test_profile_duty_cycle():
     assert abs(battery_life_h(1000, 1.0, 0.1) - 10) < 1e-9
     tt = np.linspace(0, 3600, 3601)
     assert abs(integrate(tt, np.ones_like(tt)) / 3.6 - 1000) < 1e-6
+
+
+def test_constant_draw_reports_no_fake_cycles():
+    # measured on hardware: an ESP32 DevKit drawing a steady ~26 mA with ~1 mA of noise
+    rng = np.random.default_rng(1)
+    t = np.arange(0, 30, 0.09)
+    i = 0.0265 + rng.normal(0, 0.0004, len(t))
+    pr = analyse(t, np.full_like(t, 5.0), i)
+    assert pr.phases is False and pr.cycles == 0
+    assert average_with_idle_override(pr, 20e-6) == pr.i_avg     # override ignored without phases

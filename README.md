@@ -87,7 +87,7 @@ On minimal systems Qt may need `libxcb-cursor0` (`sudo apt install libxcb-cursor
 |---|---|
 | <img src="docs/screenshots/05_battery_emulator.png" width="420"> | **Battery emulator** – the supply behaves like a discharging Li-ion, LiFePO4, NiMH, alkaline or lead-acid pack: output voltage follows the chemistry's OCV curve as charge is drawn, and sags with the internal resistance under load. Time acceleration (up to 3600×) and a BMS-style cut-off at 0 % let you test low-battery handling of your device in minutes. |
 | <img src="docs/screenshots/06_profiler.png" width="420"> | **Power profiler** – record a few duty cycles (wake → measure → transmit → sleep). The profiler splits active/idle phases (automatic or draggable threshold), reports average/peak current, duty cycle, period and charge per cycle, and estimates battery life. Because the DPS-150 resolves ~1 mA, µA sleep currents can be entered manually. |
-| <img src="docs/screenshots/07_smoke_test.png" width="420"> | **Smoke test** – safe first power-up of a freshly assembled board. The voltage ramps from 0 V while every step is checked against an abort current, a minimum load resistance (short detection) and CC limiting. Any violation switches the output off immediately; a pass/fail verdict with the expected current window is reported. |
+| <img src="docs/screenshots/07_smoke_test.png" width="420"> | **Smoke test** – safe first power-up of a freshly assembled board. The voltage ramps from 0 V while every step is checked against an abort current, a minimum load resistance (short detection) and CC limiting. Any violation switches the output off immediately; a pass/fail verdict with the expected current window is reported. An optional fast power cycle after a pass restarts MCUs that stay in reset after a slow supply ramp (observed on an ESP32 DevKit). |
 | <img src="docs/screenshots/08_charger.png" width="420"> | **CC/CV charger** – profiles for Li-ion, LiFePO4, NiMH (−ΔV detection) and lead-acid (absorption + float), pre-charge of deeply discharged cells, termination current, safety timer, confirmation dialog and live V/I/mAh/Wh tracking. |
 | <img src="docs/screenshots/02_analysis.png" width="420"> | **Analysis** – overlay CSV recordings or snapshots of the live session on a relative time axis, compare time-weighted histograms (e.g. idle vs. peak current) and statistics (mean, min, max, mAh, mWh). Markers are carried over. |
 | <img src="docs/screenshots/09_settings.png" width="420"> | **Settings** – protections, brightness/volume, device info, language switch and simulator load model (resistor, MCU-like pulses, Li-ion cell for charging). |
@@ -136,6 +136,21 @@ python build_exe.py          # → dist\DPS150-Control.exe (single file, all dep
 The [CI / Build workflow](.github/workflows/build.yml) runs the tests on Windows and Linux, builds the executable,
 verifies it with `--selftest` and uploads it as an artifact. Pushing a tag such as `v1.0.0` additionally attaches
 the executable to a GitHub Release.
+
+## Example firmware
+
+[`examples/esp32_power_profile`](examples/esp32_power_profile) is a small ESP32 DevKit sketch (Arduino / PlatformIO)
+that produces a repeatable load profile – 1.5 s of CPU load with an LED on GPIO2, then 3 s of deep sleep – and prints its
+state on the USB serial port. Measured with the DPS-150 at 5 V on the 5V pin it shows about 56 mA active, ~10 mA asleep
+(DevKit regulator and power LED) and a 4.6 s period in the power profiler.
+
+```bash
+cd examples/esp32_power_profile
+pio run -t upload            # or open the .ino in the Arduino IDE
+```
+
+Disconnect the USB cable before powering the board from the supply. The ESP32-WROOM-32U has an external-antenna
+connector – keep `USE_WIFI_SCAN 0` unless an antenna is attached.
 
 ## Development
 

@@ -1046,4 +1046,12 @@ EN: dict[str, str] = {
         'Instead of a single Li-ion cell',
     'Taśmy LED, wentylatory, przekaźniki 12 V':
         'LED strips, fans, 12 V relays',
+    'Nie wykryto faz pracy i uśpienia – pobór jest stały (różnice to szum pomiaru).':
+        'No active/sleep phases detected – the draw is constant (the differences are measurement noise).',
+    'Szybki restart zasilania po teście':
+        'Fast power cycle after the test',
+    'Po zaliczonym teście wyjście zostanie na chwilę wyłączone i włączone ponownie. Mikrokontrolery (np. ESP32) często nie startują przy powolnym narastaniu napięcia w czasie testu i zostają w resecie – szybkie włączenie zapewnia poprawny start.':
+        'After a passed test the output is briefly switched off and on again. Microcontrollers (e.g. ESP32) often fail to start during the slow voltage ramp of the test and stay in reset – a fast power-up ensures a proper start.',
+    'Szybki restart zasilania (wyłączenie na {t} s)':
+        'Fast power cycle (off for {t} s)',
 }

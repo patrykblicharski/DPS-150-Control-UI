@@ -19,3 +19,6 @@ Thumbs.db
 # Local data
 *.csv
 .claude/
+
+# PlatformIO
+.pio/
