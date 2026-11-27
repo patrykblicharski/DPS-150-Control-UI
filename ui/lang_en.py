@@ -298,8 +298,8 @@ EN: dict[str, str] = {
         'Device and application',
     'Jasność':
         'Brightness',
-    'Jasność wyświetlacza zasilacza (1–10).':
-        'Brightness of the supply display (1–10).',
+    'Jasność wyświetlacza zasilacza (1–15).':
+        'Brightness of the supply display (1–15).',
     'Głośność':
         'Volume',
     'Głośność sygnałów dźwiękowych zasilacza (0 = cisza).':
@@ -328,8 +328,8 @@ EN: dict[str, str] = {
         'Forward voltage of a diode (e.g. LED 2.0 V) in series with the load – to try the I-V curve.',
     'Skróty klawiszowe':
         'Keyboard shortcuts',
-    'Telemetria przychodzi kilka razy na sekundę – domyślnie ukryta, żeby nie zasłaniała innych ramek.':
-        'Telemetry arrives several times per second – hidden by default so it does not drown other frames.',
+    'Telemetria i zapytania o pomiar (ok. 10 na sekundę) – domyślnie ukryte, żeby nie zasłaniały innych ramek.':
+        'Telemetry and measurement polls (~10 per second) – hidden by default so they do not drown other frames.',
     '⏸ Pauza':
         '⏸ Pause',
     'Wyczyść':

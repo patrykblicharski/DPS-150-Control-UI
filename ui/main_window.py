@@ -298,18 +298,18 @@ class MainWindow(QMainWindow):
         disp = QGroupBox(tr("Urządzenie i aplikacja"))
         f2 = QFormLayout(disp)
         self.bright = QSlider(Qt.Horizontal)
-        self.bright.setRange(1, 10)
+        self.bright.setRange(1, 15)
         self.volume = QSlider(Qt.Horizontal)
-        self.volume.setRange(0, 10)
+        self.volume.setRange(0, 15)
         self.bright_lbl = QLabel("—")
         self.volume_lbl = QLabel("—")
         for sl, lbl, fn in ((self.bright, self.bright_lbl, lambda v: self.dev.set_brightness(v)),
                             (self.volume, self.volume_lbl, lambda v: self.dev.set_volume(v))):
-            sl.valueChanged.connect(lambda v, l=lbl: l.setText(f"{v}/10"))
+            sl.valueChanged.connect(lambda v, l=lbl: l.setText(f"{v}/15"))
             sl.sliderReleased.connect(lambda s=sl, fn=fn: fn(s.value()))
         r1 = QWidget(); l1 = QHBoxLayout(r1); l1.setContentsMargins(0, 0, 0, 0); l1.addWidget(self.bright, 1); l1.addWidget(self.bright_lbl)
         r2 = QWidget(); l2 = QHBoxLayout(r2); l2.setContentsMargins(0, 0, 0, 0); l2.addWidget(self.volume, 1); l2.addWidget(self.volume_lbl)
-        add_row(f2, tr("Jasność"), r1, tr("Jasność wyświetlacza zasilacza (1–10)."))
+        add_row(f2, tr("Jasność"), r1, tr("Jasność wyświetlacza zasilacza (1–15)."))
         add_row(f2, tr("Głośność"), r2, tr("Głośność sygnałów dźwiękowych zasilacza (0 = cisza)."))
         self.info_lbl = QLabel("—")
         self.info_lbl.setObjectName("muted")
@@ -365,7 +365,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(12, 12, 12, 12)
         bar = QHBoxLayout()
         self.con_telemetry = with_tip(QCheckBox(tr("Pokaż telemetrię (C0/C3/C4/E2/E3)")),
-                                      tr("Telemetria przychodzi kilka razy na sekundę – domyślnie ukryta, żeby nie zasłaniała innych ramek."))
+                                      tr("Telemetria i zapytania o pomiar (ok. 10 na sekundę) – domyślnie ukryte, żeby nie zasłaniały innych ramek."))
         self.con_telemetry.toggled.connect(lambda on: setattr(self, "_show_telemetry", on))
         self.con_pause = QPushButton(tr("⏸ Pauza"))
         self.con_pause.setCheckable(True)
@@ -598,9 +598,11 @@ class MainWindow(QMainWindow):
     # ================================================================== device data
     def _frame_cb(self, direction: str, raw: bytes):
         # runs on driver threads: only cheap checks here
-        if direction == "RX" and len(raw) > 2 and raw[2] in (P.OUTPUT_VIP, P.INPUT_VOLTAGE, P.TEMPERATURE,
-                                                                 P.MAX_VOLTAGE, P.MAX_CURRENT, P.CAPACITY, P.ENERGY):
-            if not self._show_telemetry:
+        if not self._show_telemetry and len(raw) > 2:
+            if direction == "RX" and raw[2] in (P.OUTPUT_VIP, P.INPUT_VOLTAGE, P.TEMPERATURE,
+                                                P.MAX_VOLTAGE, P.MAX_CURRENT, P.CAPACITY, P.ENERGY):
+                return
+            if direction == "TX" and raw[1] == P.CMD_GET and raw[2] == P.OUTPUT_VIP:   # periodic V/I/P polls
                 return
         self.bridge.frame.emit(direction, raw)
 

@@ -89,3 +89,24 @@ def test_emergency_off_jumps_queue():
         assert sim.s["output"] is False
     finally:
         dev.close()
+
+
+def test_fw12_behaviour_polling_clamping_no_echo():
+    """Real FW V1.2: pushes every ~600 ms, no write echo, no clamping, 4-bit brightness."""
+    dev = DPS150()
+    sim = SimulatedPort(load_ohm=10.0)
+    dev.open(transport=sim)
+    try:
+        assert dev.wait_samples(1, timeout=2)
+        n0 = dev.sample_seq
+        time.sleep(1.0)
+        assert dev.sample_seq - n0 >= 6          # active polling, not just the 600 ms push
+        dev.set_voltage(99.0)                     # device would store 99 V – driver clamps
+        assert dev.state["set_voltage"] <= sim.s["max_voltage"] + 1e-6   # applied locally at once
+        time.sleep(0.4)
+        assert sim.s["set_voltage"] <= sim.s["max_voltage"] + 1e-6
+        dev.set_brightness(20)
+        time.sleep(0.3)
+        assert sim.s["brightness"] == 15
+    finally:
+        dev.close()

@@ -176,7 +176,19 @@ RX  F0 A1    <reg> <len> <data…> <chk>      chk = (reg + len + Σdata) & 0xFF
 - Session: `F1 C1 00 01 01 02` (open), `F1 C1 00 01 00 01` (close); baud select `F1 B0 00 01 05 06`.
 - Floats are little-endian IEEE-754. `C1`/`C2` set points, `C3` measured V/I/P, `C5…D0` memories, `D1…D5` protections,
   `DB` output, `DC` protection state, `DD` CV/CC, `D8…DA` Ah/Wh metering, `FF` 139-byte state dump.
-- Telemetry is pushed by the device; writes are spaced 50 ms apart and repeated writes to the same register are coalesced.
+- Writes are spaced 50 ms apart and repeated writes to the same register are coalesced.
+
+**Verified on real hardware (DPS-150, HW V1.0, FW V1.2):**
+
+| Observation | How the app handles it |
+|---|---|
+| Telemetry (`C0`, `C3`, `C4`, `E2`, `E3`) is pushed only every **~600 ms** | `GET 0xC3` is answered immediately, so the driver polls V/I/P every 100 ms → **~11 samples/s** |
+| Set commands are **not echoed** (older documentation says they are) | Writes update the local state at once and are confirmed by a debounced full state dump |
+| Set points are **not clamped** – the device stores e.g. 99 V | The driver clamps voltage/current to the limits reported in `E2`/`E3` |
+| Brightness and volume are **4-bit** (0–15; writing 16 reads back as 0) | Sliders and driver are limited to 0–15 |
+| `E1` returns `0x01`, dump byte 110 is `0x01` | Unknown meaning, ignored |
+
+At ~11 samples/s phases shorter than ~0.2 s may be missed by the power profiler; very short current spikes need an oscilloscope.
 
 The protocol is unofficial (reverse engineered by the projects listed under [Credits](#credits)).
 

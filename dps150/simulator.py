@@ -17,8 +17,10 @@ from . import protocol as P
 
 
 class SimulatedPort:
-    TELEMETRY_PERIOD = 0.1   # V/I/P frame
-    SLOW_PERIOD = 0.5        # Vin, temperature, limits, Ah/Wh
+    # behaviour measured on a real DPS-150 (HW V1.0, FW V1.2):
+    PUSH_PERIOD = 0.6        # unsolicited C0/C3/C4/E2/E3 (+ D9/DA) every ~600 ms
+    TICK = 0.02              # physics step
+    ECHO_WRITES = False      # set commands are not echoed (older docs claim they are)
 
     def __init__(self, load_ohm: float = 10.0):
         self.load_ohm = load_ohm
@@ -97,12 +99,20 @@ class SimulatedPort:
         if fr.cmd == P.CMD_GET:
             if fr.reg == P.ALL:
                 self._emit(P.ALL, P.encode_dump(s))
+            elif fr.reg == P.OUTPUT_VIP:
+                self._emit(P.OUTPUT_VIP, struct.pack("<fff", s["out_voltage"], s["out_current"], s["out_power"]))
             elif fr.reg == P.MODEL_NAME:
                 self._emit(fr.reg, b"DPS-150 (SIM)")
             elif fr.reg == P.HARDWARE_VERSION:
                 self._emit(fr.reg, b"V1.0")
             elif fr.reg == P.FIRMWARE_VERSION:
                 self._emit(fr.reg, b"V1.2-sim")
+            elif fr.reg == P.UNKNOWN_E1:
+                self._emit(fr.reg, b"\x01")
+            else:
+                key = P._FLOAT_REGS.get(fr.reg)
+                if key in s:
+                    self._emit_f(fr.reg, s[key])
             return
         if fr.cmd != P.CMD_SET:
             return
@@ -115,15 +125,15 @@ class SimulatedPort:
                 self._emit(P.PROTECTION, b"\x00")
             self._emit(fr.reg, fr.data)
             return
-        if fr.reg == P.VOLTAGE_SET:
-            upd["set_voltage"] = max(0.0, min(upd["set_voltage"], s["max_voltage"]))
-        if fr.reg == P.CURRENT_SET:
-            upd["set_current"] = max(0.0, min(upd["set_current"], s["max_current"]))
+        # like the real FW, set points are stored unclamped (physics limits them below)
+        if fr.reg in (P.BRIGHTNESS, P.VOLUME):
+            upd = {k: v & 0x0F for k, v in upd.items()}      # 4-bit registers: 16 wraps to 0
         if fr.reg == P.METERING and fr.data[0]:
             s["capacity"] = 0.0
             s["energy"] = 0.0
         s.update(upd)
-        self._emit(fr.reg, fr.data)   # the device echoes writes
+        if self.ECHO_WRITES:
+            self._emit(fr.reg, fr.data)
 
     def _load_current(self, v: float) -> float:
         if self.load_mode == "battery" and self.battery is not None:
@@ -150,12 +160,13 @@ class SimulatedPort:
     def _step(self, dt: float):
         s = self.s
         if s["output"]:
-            target = s["set_voltage"]
+            target = min(s["set_voltage"], s["max_voltage"])
             # simple first-order slew so steps look like a real supply
             self._v_out += (target - self._v_out) * min(1.0, dt / 0.03)
             i = self._load_current(self._v_out)
-            if i > s["set_current"]:
-                i = s["set_current"]
+            i_lim = min(s["set_current"], s["max_current"])
+            if i > i_lim:
+                i = i_lim
                 # find V that yields the limited current
                 lo, hi = 0.0, self._v_out
                 for _ in range(30):
@@ -211,26 +222,22 @@ class SimulatedPort:
 
     def _run(self):
         last = time.time()
-        next_slow = last
+        next_push = last
         while self.is_open:
-            time.sleep(self.TELEMETRY_PERIOD)
+            time.sleep(self.TICK)
             now = time.time()
             dt, last = now - last, now
-            # integrate in small sub-steps for a smooth slew
-            steps = max(1, int(dt / 0.01))
-            for _ in range(steps):
-                self._step(dt / steps)
-            if not self._session:
+            self._step(dt)
+            if not self._session or now < next_push:
                 continue
+            next_push = now + self.PUSH_PERIOD
             s = self.s
+            s["input_voltage"] = 20.05 - 0.04 * s["out_current"] + random.gauss(0, 0.005)
+            self._emit_f(P.INPUT_VOLTAGE, s["input_voltage"])
             self._emit(P.OUTPUT_VIP, struct.pack("<fff", s["out_voltage"], s["out_current"], s["out_power"]))
-            if now >= next_slow:
-                next_slow = now + self.SLOW_PERIOD
-                s["input_voltage"] = 20.05 - 0.04 * s["out_current"] + random.gauss(0, 0.005)
-                self._emit_f(P.INPUT_VOLTAGE, s["input_voltage"])
-                self._emit_f(P.TEMPERATURE, s["temperature"])
-                self._emit_f(P.MAX_VOLTAGE, s["max_voltage"])
-                self._emit_f(P.MAX_CURRENT, s["max_current"])
-                if s["metering"] and s["output"]:
-                    self._emit_f(P.CAPACITY, s["capacity"])
-                    self._emit_f(P.ENERGY, s["energy"])
+            self._emit_f(P.TEMPERATURE, s["temperature"])
+            self._emit_f(P.MAX_VOLTAGE, s["max_voltage"])
+            self._emit_f(P.MAX_CURRENT, s["max_current"])
+            if s["metering"] and s["output"]:
+                self._emit_f(P.CAPACITY, s["capacity"])
+                self._emit_f(P.ENERGY, s["energy"])
