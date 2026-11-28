@@ -70,3 +70,20 @@ def test_simulated_mcu_handshake_and_run():
         link.close()
         mcu.close()
         dev.close()
+
+
+def test_command_mode_is_left_out_of_the_duty_cycle():
+    t = np.arange(0, 30, 0.1)
+    i = np.where(t < 10, 0.010, 0.050)                     # 10 mA duty cycle, then 50 mA in command mode
+    log = EventLog()
+    log.feed(parse_line("#DPS BEGIN a", 2))
+    log.feed(parse_line("#DPS END a", 4))
+    log.feed(parse_line('#DPS HI "node"', 10))              # greeting -> command mode
+    log.feed(parse_line("#DPS BEGIN a", 12))
+    log.feed(parse_line("#DPS END a n=20", 14))             # RUN on command: not a duty-cycle execution
+    s = summarize(log, t, i)
+    assert s.stages[0].count == 1
+    assert abs(s.span_s - 10.0) < 0.2 and abs(s.mean_current - 0.010) < 0.002
+    log.feed(parse_line("#DPS OK CYCLE", 20))               # back to the duty cycle
+    s = summarize(log, t, i)
+    assert abs(s.span_s - (29.9 - 10)) < 0.2

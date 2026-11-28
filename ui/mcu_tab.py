@@ -516,8 +516,7 @@ class McuTab(AutomationTab):
         return tr("Test wybiórczy zakończony – prąd bazowy {b}", b=_ma(base))
 
     def on_finished(self, msg):
-        # the test's RUN loops are not part of the normal duty cycle
-        self.log.excluded.append((getattr(self, "_test_t0", time.time()), time.time()))
+        # the test runs in command mode, which the accounting already leaves out
         self.refresh_stats()
 
     def _on_selective(self, sid, data):

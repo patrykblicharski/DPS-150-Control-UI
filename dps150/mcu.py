@@ -165,6 +165,7 @@ class EventLog:
     sleeps: list = field(default_factory=list)        # (t0, t1) announced sleeps
     boots: list = field(default_factory=list)
     excluded: list = field(default_factory=list)       # (t0, t1) windows left out of the accounting
+    command_since: float | None = None                 # command mode (HELLO..CYCLE) is not the duty cycle
     _open: dict = field(default_factory=dict)
 
     def feed(self, m: McuMessage) -> Interval | None:
@@ -172,6 +173,12 @@ class EventLog:
         if m.kind == "HI":
             self.device = m.args[0] if m.args else self.device
             self.fw = m.kv.get("fw", self.fw)
+            if self.command_since is None:
+                self.command_since = m.t
+        elif m.kind == "OK" and m.args and m.args[0].upper() == "CYCLE":
+            if self.command_since is not None:
+                self.excluded.append((self.command_since, m.t))
+                self.command_since = None
         elif m.kind == "STAGE" and m.args:
             sid = m.args[0]
             self.stages[sid] = Stage(sid, m.args[1] if len(m.args) > 1 else sid, m.args[2] if len(m.args) > 2 else "")
@@ -188,7 +195,8 @@ class EventLog:
                 except ValueError:
                     n = 1
                 iv = Interval(sid, t0, m.t, n)
-                self.intervals.append(iv)
+                if self.command_since is None:      # stages run on command are not duty-cycle statistics
+                    self.intervals.append(iv)
                 return iv
         elif m.kind == "SLEEP" and m.args:
             try:
@@ -208,6 +216,8 @@ class EventLog:
         self.boots.clear()
         self.excluded.clear()
         self._open.clear()
+        if self.command_since is not None:      # a new session starts inside command mode
+            self.command_since = time.time()
 
 
 # ----------------------------------------------------------------------------- accounting
@@ -271,7 +281,10 @@ def summarize(log: EventLog, t: np.ndarray, i: np.ndarray, t_from: float | None 
     a, b = float(t[0]), float(t[-1])
     s.span_s = b - a
     s.total_charge_as = charge(t, i, a, b)
-    for x0, x1 in log.excluded:                 # e.g. the selective test – not part of the duty cycle
+    windows = list(log.excluded)
+    if log.command_since is not None:
+        windows.append((log.command_since, b))
+    for x0, x1 in windows:                       # command mode / selective test – not the duty cycle
         x0, x1 = max(x0, a), min(x1, b)
         if x1 > x0:
             s.span_s -= x1 - x0

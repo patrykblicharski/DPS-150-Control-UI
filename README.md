@@ -171,6 +171,13 @@ dps.poll();             // serve HELLO / RUN / IDLE / CYCLE / SLEEP from the app
 
 The demo mode includes a virtual sensor node, so the tab can be tried without hardware.
 
+Verified on a real ESP32 DevKit (FTDI converter on Serial2, board powered at 5 V by the DPS-150): the app read the four
+stages from the firmware, measured an average of 27 mA for the duty cycle (CPU 41 mA, LED 54 mA, awake idle 46 mA,
+deep sleep ~16 mA including the DevKit's regulator and LED) and the selective test resolved a 16 ms I²C scan at
++7.2 mA above the idle baseline.
+
+<img src="docs/screenshots/11_mcu_real_esp32.png" alt="Real ESP32 duty cycle with stage regions" width="900">
+
 ## Example firmware
 
 [`examples/esp32_power_profile`](examples/esp32_power_profile) is a small ESP32 DevKit sketch (Arduino / PlatformIO)
