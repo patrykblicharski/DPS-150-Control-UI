@@ -448,7 +448,8 @@ class McuTab(AutomationTab):
     def _next_diag(self):
         done = self._diag_queue.pop(0) if self._diag_queue else None
         if done and not any(r.id == done for r in self._diag_results):
-            self._diag_results.append(Execution(done, time.time(), time.time(), "fail", tr("brak odpowiedzi")))
+            self._diag_results.append(Execution(done, time.time(), time.time(), "fail", tr("brak odpowiedzi"),
+                                                measured=False))
         if self._diag_queue:
             n = len(self._diag_results) + len(self._diag_queue)
             self.diag_summary.setText(tr("Diagnostyka w toku… {k}/{n}", k=len(self._diag_results), n=n))
@@ -472,7 +473,7 @@ class McuTab(AutomationTab):
         for cid, ts in list(self._pending.items()):     # commands that never answered
             if now - ts > 20:
                 self._pending.pop(cid)
-                ex = Execution(cid, ts, now, "fail", tr("brak odpowiedzi w ciągu 20 s"), [], "")
+                ex = Execution(cid, ts, now, "fail", tr("brak odpowiedzi w ciągu 20 s"), [], "", measured=False)
                 self.log.executions.append(ex)
                 self._on_execution(ex)
 

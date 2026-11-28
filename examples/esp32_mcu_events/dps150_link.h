@@ -10,8 +10,9 @@
 //   MCU -> PC    #DPS HI "<device>" fw=<ver> stages=<n>
 //                #DPS STAGE <id> "<name>" "<description>" args="<hint>"
 //                #DPS CMD <id> diag|data|maint "<name>" "<description>" args="<hint>"
-//                #DPS BEGIN <id> / #DPS DATA <id> <key> <value> [<unit>]
-//                #DPS END <id> n=<count> status=ok|warn|fail msg="<text>"
+//                #DPS BEGIN <id> t=<ms> / #DPS DATA <id> <key> <value> [<unit>]
+//                #DPS END <id> t=<ms> n=<count> status=ok|warn|fail msg="<text>"
+//                (t = millis(): exact durations even when lines arrive in one USB packet)
 //                #DPS SLEEP <ms> / #DPS BOOT reason=<n> / #DPS OK <cmd> / #DPS ERR "<text>"
 //
 // Usage:
@@ -182,12 +183,13 @@ class Dps150Link {
   void begin_(const char *id) {
     current_ = id;
     msg_[0] = 0;
-    io_.printf("#DPS BEGIN %s\n", id);
+    io_.printf("#DPS BEGIN %s t=%lu\n", id, (unsigned long)millis());
   }
 
   void end_(const char *id, uint32_t n, Dps150Status st) {
     static const char *names[] = {"ok", "warn", "fail"};
-    io_.printf("#DPS END %s n=%lu status=%s msg=\"%s\"\n", id, (unsigned long)n, names[(int)st], msg_);
+    io_.printf("#DPS END %s t=%lu n=%lu status=%s msg=\"%s\"\n", id, (unsigned long)millis(), (unsigned long)n,
+               names[(int)st], msg_);
     current_ = "";
   }
 

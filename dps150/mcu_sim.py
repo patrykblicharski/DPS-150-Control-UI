@@ -88,6 +88,8 @@ class SimulatedMcu:
 
     # ------------------------------------------------------------ firmware
     def _say(self, *parts):
+        if parts and parts[0] in ("BEGIN", "END"):
+            parts = (*parts[:2], f"t={int((time.time() - self.t_start) * 1000)}", *parts[2:])
         with self._lock:
             self._rx += command(*parts).encode()
 

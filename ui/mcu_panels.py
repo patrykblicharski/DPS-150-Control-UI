@@ -169,7 +169,7 @@ class ResultsTable(QTableWidget):
         """compute(t0, t1) -> text or None while the samples of that window have not arrived yet."""
         for r, entry in enumerate(self.entries):
             if entry[2] is None:
-                txt = compute(entry[0].t0, entry[0].t1)
+                txt = compute(entry[0].t0, entry[0].t1) if entry[0].measured else "—"
                 if txt is not None:
                     entry[2] = txt
                     self.item(r, 5).setText(txt)

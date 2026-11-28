@@ -118,3 +118,24 @@ def test_commands_data_and_results():
     feed("#DPS BEGIN env", 4.0)
     assert feed("#DPS END env n=25", 6.0) is None or len(log.executions) == 2
     assert len(log.executions) == 2
+
+
+def test_lines_in_one_usb_packet_and_mcu_clock():
+    log = EventLog()
+    log.feed(parse_line('#DPS CMD heap diag "Heap" "Free heap"', 0))
+    log.feed(parse_line('#DPS HI "node"', 0))
+    # one USB packet: BEGIN and END share the PC time stamp – still a result
+    log.feed(parse_line("#DPS BEGIN heap", 5.0))
+    ex = log.feed(parse_line("#DPS END heap status=ok", 5.0))
+    assert ex is not None and ex.t1 == ex.t0
+    # with the MCU clock the duration is exact even within one packet
+    log.feed(parse_line("#DPS BEGIN heap t=1000", 6.0))
+    ex = log.feed(parse_line("#DPS END heap t=1033 status=ok", 6.0))
+    assert abs((ex.t1 - ex.t0) - 0.033) < 1e-9
+
+
+def test_quoted_data_stays_text():
+    log = EventLog()
+    log.feed(parse_line('#DPS DATA info fw "1.1"', 1.0))
+    log.feed(parse_line("#DPS DATA info temp 23.5 °C", 1.0))
+    assert log.last_data["info"]["fw"] == ("1.1", "") and log.last_data["info"]["temp"] == (23.5, "°C")

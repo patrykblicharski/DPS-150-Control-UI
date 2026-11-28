@@ -12,8 +12,11 @@ knowledge of the firmware (see docs/mcu_protocol.md and examples/esp32_mcu_event
     MCU → PC    #DPS HI "<device>" fw=<ver> stages=<n>
                 #DPS STAGE <id> "<name>" "<description>" [args="<hint>"]
                 #DPS CMD <id> diag|data|maint "<name>" "<description>" [args="<hint>"]
-                #DPS BEGIN <id>  /  #DPS DATA <id> <key> <value> [<unit>]
-                #DPS END <id> [n=<count>] [status=ok|warn|fail] [msg="<text>"]
+                #DPS BEGIN <id> [t=<mcu-ms>]  /  #DPS DATA <id> <key> <value> [<unit>]
+                #DPS END <id> [t=<mcu-ms>] [n=<count>] [status=ok|warn|fail] [msg="<text>"]
+
+Lines arriving in one USB packet share a PC time stamp, so the firmware may add
+its own millisecond clock (t=) to BEGIN/END; durations are then taken from it.
                 #DPS SLEEP <ms>  /  #DPS BOOT [reason=<n>]  /  #DPS OK <cmd>  /  #DPS ERR "<text>"
 
 Every received line is time-stamped with the PC clock – the same clock that
@@ -194,6 +197,14 @@ class Execution:
     msg: str = ""
     data: list = field(default_factory=list)     # DataPoint
     args: str = ""
+    measured: bool = True                         # False for synthetic results (e.g. a timeout)
+
+
+def _ms(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def _number(v: str):
@@ -217,7 +228,7 @@ class EventLog:
     executions: list = field(default_factory=list)     # Execution – commands and on-demand stage runs
     data: list = field(default_factory=list)           # every DataPoint received
     last_data: dict = field(default_factory=dict)      # id -> {key: (value, unit)}
-    _open: dict = field(default_factory=dict)
+    _open: dict = field(default_factory=dict)          # id -> (PC time, MCU ms | None) of BEGIN
     _open_data: dict = field(default_factory=dict)     # id -> [DataPoint] collected between BEGIN and END
     _exec_args: dict = field(default_factory=dict)     # id -> args of a pending EXEC
 
@@ -254,21 +265,30 @@ class EventLog:
             sid = m.args[0]
             if sid not in self.commands:
                 self.stages.setdefault(sid, Stage(sid, sid))
-            self._open[sid] = m.t
+            self._open[sid] = (m.t, _ms(m.kv.get("t")))
             self._open_data[sid] = []
         elif m.kind == "DATA" and len(m.args) >= 3:
             sid, key = m.args[0], m.args[1]
-            dp = DataPoint(m.t, sid, key, _number(m.args[2]), m.args[3] if len(m.args) > 3 else "")
+            raw_v = m.args[2]
+            quoted = f'"{raw_v}"' in m.raw                 # "1.1" in quotes stays text (a version, not a number)
+            dp = DataPoint(m.t, sid, key, raw_v if quoted else _number(raw_v), m.args[3] if len(m.args) > 3 else "")
             self.data.append(dp)
             self.last_data.setdefault(sid, {})[key] = (dp.value, dp.unit)
             if sid in self._open_data:
                 self._open_data[sid].append(dp)
         elif m.kind == "END" and m.args:
             sid = m.args[0]
-            t0 = self._open.pop(sid, None)
+            opened = self._open.pop(sid, None)
             points = self._open_data.pop(sid, [])
-            if t0 is None or m.t <= t0:
+            if opened is None:
                 return None
+            t0, ms0 = opened
+            ms1 = _ms(m.kv.get("t"))
+            if ms0 is not None and ms1 is not None and ms1 >= ms0:
+                t1 = t0 + (ms1 - ms0) / 1000.0           # exact duration from the MCU clock
+            else:
+                t1 = max(m.t, t0)                       # same USB packet -> zero length, still a result
+            m = McuMessage(t1, m.kind, m.args, m.kv, m.raw)
             try:
                 n = max(1, int(m.kv.get("n", 1)))
             except ValueError:
@@ -390,7 +410,7 @@ def summarize(log: EventLog, t: np.ndarray, i: np.ndarray, t_from: float | None 
     short_votes: dict[str, list] = {}
     for iv in log.intervals:
         t0, t1 = max(iv.t0, a), min(iv.t1, b)
-        if t1 <= t0:
+        if t1 < t0 or iv.t1 < a or iv.t0 > b:
             continue
         st = stats.setdefault(iv.stage, StageStat(iv.stage, iv.stage, ""))
         st.runs += 1
