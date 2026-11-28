@@ -26,7 +26,8 @@ from . import theme as T
 from .automation import AutomationTab
 from .i18n import tr
 from .mcu_panels import CommandPanel, DataView, ResultsTable, fmt_value
-from .widgets import add_row, dspin, ispin, mono_font, resizable_columns, with_tip
+from .mcu_recorder import McuRecorder, temp_csv, write_capture
+from .widgets import add_row, console_feed, dspin, ispin, mono_font, resizable_columns, with_tip
 
 DEMO_MCU = "__demo_mcu__"
 STAGE_COLORS = ["#ffc857", "#3fd0ff", "#2ee6a6", "#ff8a4c", "#a78bfa", "#ff5fa2", "#2dd4bf", "#5b8cff"]
@@ -156,6 +157,12 @@ class McuTab(AutomationTab):
 
         # ---------------------------------------------------------------- results (sub-tabs)
         self.sub = QTabWidget()
+        self.recorder = McuRecorder(get_samples, self.on_capture, self)
+        self.rec_open = with_tip(QPushButton(tr("📈 Nagrywanie czynności")),
+                                 tr("Otwiera okno z wykresem zasilania na żywo: ● REC zbiera każdą czynność MCU (komendy, "
+                                    "etapy, testy, znaczniki) na liście, a jej wyniki można nanieść na wykres"))
+        self.rec_open.clicked.connect(self.show_recorder)
+        self.sub.setCornerWidget(self.rec_open, Qt.TopRightCorner)
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(8, 8, 8, 8)
@@ -235,6 +242,11 @@ class McuTab(AutomationTab):
             if group == "data":
                 self.data_view = DataView()
                 pl2.addWidget(self.data_view, 3)
+
+                def fold(_=None, lay=pl2, dv=self.data_view):     # a folded chart gives its room to the commands
+                    lay.setStretchFactor(dv, 3 if dv.chart_fold.is_expanded() else 0)
+                self.data_view.chart_fold.toggled.connect(fold)
+                self.data_view.table_fold.toggled.connect(fold)
             k = self.sub.addTab(page, title)
             self.sub.setTabToolTip(k, tip)
 
@@ -382,11 +394,15 @@ class McuTab(AutomationTab):
     def _on_line(self, t, line, msg):
         ts = datetime.fromtimestamp(t).strftime("%H:%M:%S.%f")[:-3]
         if msg is None:
-            self.console.appendHtml(f"<span style='color:{T.MUTED}'>{ts}</span> {_html(line)}")
+            h = f"<span style='color:{T.MUTED}'>{ts}</span> {_html(line)}"
+            self.console.appendHtml(h)
+            console_feed().line.emit("mcu", h)
             return
         col = {"BEGIN": T.C_OK, "END": T.C_OK, "SLEEP": T.C_VIOLET, "BOOT": T.C_WARN,
-               "ERR": T.C_BAD}.get(msg.kind, T.C_I)
-        self.console.appendHtml(f"<span style='color:{T.MUTED}'>{ts}</span> <b style='color:{col}'>{_html(line)}</b>")
+               "ERR": T.C_BAD, "MARK": T.C_FUCHSIA}.get(msg.kind, T.C_I)
+        h = f"<span style='color:{T.MUTED}'>{ts}</span> <b style='color:{col}'>{_html(line)}</b>"
+        self.console.appendHtml(h)
+        console_feed().line.emit("mcu", h)
         # the selective test's RUN loops must not distort the duty-cycle statistics
         if msg.kind in ("BEGIN", "END") and self.running:
             return
@@ -410,12 +426,22 @@ class McuTab(AutomationTab):
             ex = Execution(cid, msg.t, msg.t, "fail", msg.args[0] if msg.args else "ERR", [], "", measured=False)
             self.log.executions.append(ex)
             self._on_execution(ex)
-        if isinstance(res, Interval) and self.show_regions.isChecked():
-            self.plot.add_region(res.t0, res.t1, self.log.name_of(res.stage), self._color(res.stage))
+        if isinstance(res, Interval):
+            if self.show_regions.isChecked():
+                self.plot.add_region(res.t0, res.t1, self.log.name_of(res.stage), self._color(res.stage))
+            if self.recorder.recording:
+                data = []
+                for p in reversed(self.log.data):            # the stage's DATA lines arrive just before END
+                    if p.t < res.t0 - 0.001:
+                        break
+                    if p.source == res.stage:
+                        data.append(p)
+                self.recorder.add_interval(res, self.log.name_of(res.stage), data[::-1])
         elif isinstance(res, Execution):
             self._on_execution(res)
         elif isinstance(res, Mark):
             self.plot.add_marker(res.name, res.t, res.desc, T.C_FUCHSIA)
+            self.recorder.add_mark(res)
 
     # ---------------------------------------------------------------- commands
     def exec_command(self, cid: str, args: str = ""):
@@ -432,6 +458,7 @@ class McuTab(AutomationTab):
     def _on_execution(self, ex):
         self._pending.pop(ex.id, None)
         self.results.add(ex, self.log.name_of(ex.id))
+        self.recorder.add_execution(ex, self.log.name_of(ex.id))
         sr = self._series
         in_series = sr is not None and ex.id == sr["items"][sr["idx"]][0]
         if in_series:
@@ -748,12 +775,12 @@ class McuTab(AutomationTab):
         self.refresh_stats()
         for t, name, desc in self._test_marks:
             self.plot.add_marker(name, t, desc, T.C_FUCHSIA)
+        self.recorder.add_test(self._test_t0, time.time(),
+                               [(self._test_t0, tr("Test wybiórczy"), tr("pomiar bazowy"))] + self._test_marks)
         QTimer.singleShot(600, self._capture_test)          # let the last samples arrive
 
     def _capture_test(self):
         """Cut the test out of the live chart, save it as a temporary CSV and open it in Analysis."""
-        import os
-        import tempfile
         d = np.array(self.get_samples(), copy=True)
         t0, t1 = getattr(self, "_test_t0", time.time()) - 1.0, time.time()
         if not len(d):
@@ -761,22 +788,11 @@ class McuTab(AutomationTab):
         d = d[(d[:, 0] >= t0) & (d[:, 0] <= t1)]
         if len(d) < 2:
             return
-        folder = os.path.join(tempfile.gettempdir(), "DPS150-Control")
-        os.makedirs(folder, exist_ok=True)
         stamp = datetime.now()
-        path = os.path.join(folder, f"selective_test_{stamp:%Y%m%d_%H%M%S}.csv")
+        path = temp_csv("selective_test")
         marks = [(t, f"{n}: {ds}" if ds else n) for t, n, ds in
                  [(self._test_t0, tr("Test wybiórczy"), tr("pomiar bazowy"))] + self._test_marks]
-        idx = {}
-        for t, text in marks:
-            k = int(np.clip(np.searchsorted(d[:, 0], t), 0, len(d) - 1))
-            idx[k] = (idx[k] + " | " if k in idx else "") + text
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f, delimiter=";")
-            w.writerow(["timestamp", "unix_s", "U_V", "I_A", "P_W", "marker"])
-            for k, (t, v, i, p) in enumerate(d):
-                w.writerow([datetime.fromtimestamp(t).isoformat(timespec="milliseconds"), f"{t:.3f}",
-                            f"{v:.4f}", f"{i:.4f}", f"{p:.4f}", idx.get(k, "")])
+        write_capture(path, d, marks)
         self.last_capture = path
         self.on_capture(path, tr("Test wybiórczy {t}", t=stamp.strftime("%H:%M:%S")))
         self.status_lbl.setText(self.status_lbl.text() + "\n" + tr("Przebieg zapisany: {p} – otwarty w Analizie", p=path))
@@ -816,8 +832,15 @@ class McuTab(AutomationTab):
                 st = self.log.stages.get(iv.stage)
                 w.writerow([iv.stage, st.name if st else "", f"{iv.t0:.3f}", f"{iv.t1:.3f}", f"{iv.t1 - iv.t0:.3f}", iv.n])
 
+    def show_recorder(self):
+        self.recorder.show()
+        self.recorder.raise_()
+        self.recorder.activateWindow()
+
     def shutdown(self):
         self._series = None
+        self.recorder.stop()
+        self.recorder.close()
         self.disconnect_link()
 
 

@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QDoubleSpinBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
-                               QLabel, QLayout, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout,
+                               QLabel, QLayout, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
                                QButtonGroup)
 
 from . import theme as T
@@ -489,3 +490,120 @@ class PresetButton(QPushButton):
         self.setStyleSheet(f"QPushButton {{ font-family: {T.MONO}; font-size: 9pt; text-align: center;"
                            f" border: 1px solid {border}; border-radius: 10px; }}"
                            f"QPushButton:hover {{ border-color: {T.ACCENT}; }}")
+
+
+class Collapsible(QWidget):
+    """A titled section whose content can be folded away with a click on the header."""
+    toggled = Signal(bool)
+
+    def __init__(self, title: str, content: QWidget, expanded: bool = True, tip: str = "", parent=None):
+        super().__init__(parent)
+        self._title = title
+        self.content = content
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.head = QPushButton()
+        self.head.setObjectName("foldHead")
+        self.head.setCheckable(True)
+        self.head.setCursor(Qt.PointingHandCursor)
+        self.head.setStyleSheet(f"QPushButton#foldHead {{ text-align: left; padding: 3px 8px; border: none; "
+                                f"background: transparent; color: {T.MUTED}; font-weight: 600; }}"
+                                f"QPushButton#foldHead:hover {{ color: {T.TEXT}; }}")
+        with_tip(self.head, tip or tr("Kliknij, aby zwinąć / rozwinąć"))
+        lay.addWidget(self.head)
+        lay.addWidget(content, 1)
+        self.head.toggled.connect(self._apply)
+        self.head.setChecked(expanded)
+        self._apply(expanded)
+
+    def _apply(self, on: bool):
+        self.head.setText(("▾  " if on else "▸  ") + self._title)
+        self.content.setVisible(on)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding if on else QSizePolicy.Maximum)
+        self.toggled.emit(on)
+
+    def is_expanded(self) -> bool:
+        return self.head.isChecked()
+
+    def set_expanded(self, on: bool):
+        self.head.setChecked(on)
+
+
+class _ConsoleFeed(QObject):
+    """Application-wide stream of console lines: ``line(source, html)``; source "dps" or "mcu"."""
+    line = Signal(str, str)
+
+
+_feed = None
+
+
+def console_feed() -> _ConsoleFeed:
+    global _feed
+    if _feed is None:
+        _feed = _ConsoleFeed()
+    return _feed
+
+
+class ConsoleDrawer(QWidget):
+    """Fold-out console preview at the bottom of a chart: about six lines with a scroll bar.
+
+    Collects the supply's protocol frames and the MCU log from :func:`console_feed`
+    (a few hundred recent lines each), the combo box picks which one is shown."""
+    KEEP = 400
+
+    def __init__(self, source: str = "mcu", parent=None):
+        super().__init__(parent)
+        self._lines = {"dps": deque(maxlen=self.KEEP), "mcu": deque(maxlen=self.KEEP)}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        bar = QHBoxLayout()
+        bar.setContentsMargins(0, 0, 0, 0)
+        self.head = QPushButton()
+        self.head.setObjectName("foldHead")
+        self.head.setCheckable(True)
+        self.head.setCursor(Qt.PointingHandCursor)
+        self.head.setStyleSheet(f"QPushButton#foldHead {{ text-align: left; padding: 2px 8px; border: none; "
+                                f"background: transparent; color: {T.MUTED}; font-weight: 600; }}"
+                                f"QPushButton#foldHead:hover {{ color: {T.TEXT}; }}")
+        with_tip(self.head, tr("Podgląd konsoli pod wykresem – kliknij, aby rozwinąć / zwinąć"))
+        self.src = QComboBox()
+        self.src.addItem(tr("Log MCU"), "mcu")
+        self.src.addItem(tr("Ramki zasilacza"), "dps")
+        self.src.setCurrentIndex(max(0, self.src.findData(source)))
+        with_tip(self.src, tr("Co pokazuje konsola: log z UART mikrokontrolera lub ramki protokołu zasilacza"))
+        bar.addWidget(self.head)
+        bar.addStretch()
+        bar.addWidget(self.src)
+        lay.addLayout(bar)
+        self.view = QPlainTextEdit()
+        self.view.setReadOnly(True)
+        self.view.setMaximumBlockCount(self.KEEP)
+        self.view.setFont(mono_font(8.5, False))
+        self.view.setFixedHeight(self.view.fontMetrics().lineSpacing() * 6 + 14)
+        lay.addWidget(self.view)
+        self.head.toggled.connect(self._fold)
+        self.src.currentIndexChanged.connect(lambda _: self._reload())
+        console_feed().line.connect(self._add)
+        self._fold(False)
+
+    def _fold(self, on: bool):
+        self.head.setText(("▾  " if on else "▴  ") + tr("Konsola"))
+        self.view.setVisible(on)
+        self.src.setVisible(on)
+        if on:
+            self._reload()
+
+    def _add(self, source: str, html: str):
+        if source not in self._lines:
+            return
+        self._lines[source].append(html)
+        if self.view.isVisible() and source == self.src.currentData():
+            self.view.appendHtml(html)
+
+    def _reload(self):
+        self.view.clear()
+        for h in self._lines[self.src.currentData()]:
+            self.view.appendHtml(h)
+        self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().maximum())

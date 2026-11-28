@@ -36,7 +36,7 @@
 
 - **Instrument-style dashboard** – large, glowing U / I / P readouts that scale with the window, CV/CC and protection status, input voltage, temperature, Ah/Wh counters.
 - **Fast, safe control** – mouse-wheel set points with selectable step, debounced writes, output toggle, and an **Esc panic button** that jumps the command queue to switch the output off.
-- **Live chart** with time windows, pause/zoom, crosshair readout, statistics, **markers**, real-time **CSV recording**, CSV/PNG export.
+- **Live chart** with time windows, pause/zoom, crosshair readout, statistics, **markers**, real-time **CSV recording**, CSV/PNG export and a fold-out **console preview** (MCU log or supply frames).
 - **Automation**: step sequencer with ramp/sine/square generator, **I-V curve tracer**, **battery emulator**, **power profiler with battery-life estimate**, **smoke test** for new boards and a **CC/CV battery charger**.
 - **Analysis** – overlay several recordings, time-weighted histograms and per-recording statistics.
 - **MCU service tool** – connect a microcontroller's UART: the firmware describes its own work stages and its diagnostic, measurement and service commands; the app runs them with arguments, collects the returned data and statuses (OK / WARN / FAIL), shows what every stage and command costs in energy and estimates battery life.
@@ -162,7 +162,11 @@ Every line is time-stamped on the PC clock shared with the supply's samples, so 
   a loop, with a summary of statuses, durations and min / mean / max / σ of each returned value,
 * **custom markers from the firmware** – `dps.mark("sensor fault", "BME280 did not answer")` puts a named marker
   with a description on the live chart and into CSV recordings,
-* the selective test's stretch of the chart is **saved to a temporary CSV and opened in Analysis** automatically.
+* the selective test's stretch of the chart is **saved to a temporary CSV and opened in Analysis** automatically,
+* an **activity recording window** – live supply chart with ● REC / ■ Stop that lists every command, stage, test and
+  marker seen while recording; repeats with the same arguments gather in one entry (*ADC read (34) ×5*), numeric and
+  boolean results can be put on the chart (one row per quantity), text answers show in the marker tooltips, markers
+  switch on/off per entry and the recording goes to Analysis with one click.
 
 The protocol is documented in [docs/mcu_protocol.md](docs/mcu_protocol.md). The header-only Arduino library
 [`examples/esp32_mcu_events/dps150_link.h`](examples/esp32_mcu_events/dps150_link.h) adds it to any sketch:

@@ -544,10 +544,14 @@ EN: dict[str, str] = {
         'How many times to run (each call waits for the previous answer). ∞ – loop until stopped.',
     'Najnowsza wartość każdej wielkości zwróconej przez firmware (komendy i etapy cyklu)':
         'Latest value of every quantity returned by the firmware (commands and duty-cycle stages)',
+    'Tabela wartości':
+        'Value table',
     'Wykres:':
         'Chart:',
     'Wielkość liczbowa do pokazania na wykresie w czasie':
         'Numeric quantity to plot over time',
+    'Wykres wielkości w czasie':
+        'Quantity over time',
     'Wykonaj na urządzeniu (ponownie: zatrzymaj serię)':
         'Run on the device (again: stop the series)',
     'Odpowiedź urządzenia: komunikat i zwrócone wartości (można zaznaczyć i skopiować)':
@@ -598,6 +602,66 @@ EN: dict[str, str] = {
         'Stop the current series',
     '■ Zatrzymaj':
         '■ Stop',
+    'MCU – nagrywanie czynności':
+        'MCU – activity recording',
+    'Start: nowe nagranie – od teraz każda czynność MCU trafia na listę, a wykres pokazuje pomiary zasilacza. Stop: zamraża nagranie (można je przeglądać i zapisać).':
+        "Start: a new recording – from now on every MCU activity is listed and the chart shows the supply's measurements. Stop: freezes the recording (it can be browsed and saved).",
+    'Zakres osi czasu w czasie nagrywania (po zatrzymaniu widać całość)':
+        'Time axis span while recording (after stopping the whole recording is shown)',
+    'Pokaż także wykres napięcia':
+        'Also show the voltage chart',
+    'Włącza / wyłącza znaczniki wszystkich pozycji naraz':
+        'Turns the markers of all entries on / off at once',
+    'Zapisuje nagranie (pomiary zasilacza + znaczniki widocznych pozycji) do tymczasowego CSV i otwiera je w zakładce Analiza':
+        'Saves the recording (supply measurements + markers of the visible entries) to a temporary CSV and opens it in the Analysis tab',
+    'Zapisuje wszystkie zdarzenia z listy (czas, czynność, wynik, dane) do pliku CSV':
+        'Saves every event of the list (time, activity, result, data) to a CSV file',
+    'Usuwa nagranie i listę czynności':
+        'Removes the recording and the activity list',
+    'Naciśnij ● REC, aby zacząć.':
+        'Press ● REC to start.',
+    'Pole wyboru przy czynności – jej znaczniki na wykresie; przy wielkości – jej przebieg w czasie w osobnym wierszu wykresu':
+        'Check box of an activity – its markers on the chart; of a quantity – its course over time in its own chart row',
+    'Każda czynność (komenda / etap z tym samym parametrem) zbiera swoje powtórzenia. Zaznacz wielkość liczbową lub logiczną, aby dodać ją do wykresu; tekst jest pokazywany w dymku znacznika.':
+        "Every activity (command / stage with the same parameter) gathers its repeats. Check a numeric or boolean quantity to add it to the chart; text is shown in the marker's tooltip.",
+    '📍 Znaczniki z układu':
+        '📍 Markers from the device',
+    'Test wybiórczy {t}':
+        'Selective test {t}',
+    'Nagranie MCU {t}':
+        'MCU recording {t}',
+    'Zapisano: {p} – otwarte w Analizie':
+        'Saved: {p} – opened in Analysis',
+    'Eksport danych':
+        'Export data',
+    'Zapisano: {p}':
+        'Saved: {p}',
+    '● REC':
+        '● REC',
+    'Całość':
+        'All',
+    'Znaczniki':
+        'Markers',
+    '📤 Do Analizy':
+        '📤 To Analysis',
+    'Czynność':
+        'Activity',
+    'Ostatnio':
+        'Last',
+    'Zaznaczone – znaczniki tej czynności na wykresie':
+        'Checked – markers of this activity on the chart',
+    '0/1':
+        '0/1',
+    'Tekst – pokazywany w dymku znacznika':
+        "Text – shown in the marker's tooltip",
+    '{m:02d}:{s:02d} · {n} zdarzeń · {k} pozycji · {p} próbek':
+        '{m:02d}:{s:02d} · {n} events · {k} entries · {p} samples',
+    'Za mało próbek do zapisania.':
+        'Not enough samples to save.',
+    'Zaznacz, aby pokazać przebieg tej wielkości w osobnym wierszu wykresu (najwyżej 6 naraz)':
+        'Check to show this quantity over time in its own chart row (up to 6 at once)',
+    'etap cyklu':
+        'duty-cycle stage',
     'Zdarzenia MCU':
         'MCU events',
     'Test wybiórczy zakończony – prąd bazowy {b}':
@@ -646,6 +710,8 @@ EN: dict[str, str] = {
         "Current while no stage is running. “measured” – from the SLEEP periods reported by the firmware. Enter a value if it is in the µA range (below the supply's resolution).",
     'Kolumnę „Na godzinę” w tabeli możesz edytować – ile razy na godzinę wykonuje się dany etap.':
         'You can edit the “Per hour” column in the table – how many times per hour each stage runs.',
+    'Otwiera okno z wykresem zasilania na żywo: ● REC zbiera każdą czynność MCU (komendy, etapy, testy, znaczniki) na liście, a jej wyniki można nanieść na wykres':
+        'Opens a window with a live supply chart: ● REC lists every MCU activity (commands, stages, tests, markers) and its results can be put on the chart',
     'Średni prąd całego układu według harmonogramu z kolumny „Na godzinę” i szacowany czas pracy na baterii':
         'Average current of the whole circuit for the schedule in the “Per hour” column and the estimated battery life',
     'Zaczyna nową sesję pomiarową od teraz':
@@ -686,8 +752,6 @@ EN: dict[str, str] = {
         'baseline measurement',
     'Pomiar bazowy ({s} s)…':
         'Baseline ({s} s)…',
-    'Test wybiórczy {t}':
-        'Selective test {t}',
     'Podsumowanie skopiowane do schowka':
         'Summary copied to the clipboard',
     '👋 Przywitaj':
@@ -700,6 +764,8 @@ EN: dict[str, str] = {
         'Baseline first, then every stage on its own: how much current it adds above idle and how much charge one execution uses',
     'zmierzony':
         'measured',
+    '📈 Nagrywanie czynności':
+        '📈 Activity recording',
     'Etap':
         'Stage',
     'Nazwa i opis etapu przesłane przez firmware':
@@ -832,8 +898,6 @@ EN: dict[str, str] = {
         'Close the mini window',
     'Przeciągnij, aby przesunąć. Podwójne kliknięcie przywraca główne okno.':
         'Drag to move. Double-click restores the main window.',
-    'Całość':
-        'All',
     'Zakres osi czasu – ile ostatnich sekund widać na wykresie':
         'Time axis range – how many recent seconds are visible',
     'Zatrzymuje przewijanie (dane nadal są zbierane). W pauzie można przybliżać kółkiem i przesuwać wykres myszą, a statystyki dotyczą widocznego fragmentu. Ctrl+P':
@@ -1314,12 +1378,24 @@ EN: dict[str, str] = {
         'Change size for the mouse wheel and the − / + buttons',
     'Pamięć M{n} w zasilaczu.\nKlik – ustaw te wartości jako bieżące nastawy.\nPrawy przycisk – zapisz bieżące nastawy do M{n} lub edytuj.':
         'Memory M{n} in the supply.\nClick – use these values as the current set points.\nRight click – store the current set points to M{n} or edit.',
+    'Podgląd konsoli pod wykresem – kliknij, aby rozwinąć / zwinąć':
+        'Console preview under the chart – click to expand / collapse',
+    'Log MCU':
+        'MCU log',
+    'Ramki zasilacza':
+        'Supply frames',
+    'Co pokazuje konsola: log z UART mikrokontrolera lub ramki protokołu zasilacza':
+        "What the console shows: the microcontroller's UART log or the supply's protocol frames",
     '⚠  {p}  ·  WYŁĄCZONE':
         '⚠  {p}  ·  OFF',
     'max {m} {u}':
         'max {m} {u}',
     'Maksimum zgłaszane przez zasilacz (zależy od napięcia zasilania wejściowego)':
         'Maximum reported by the supply (depends on the input supply voltage)',
+    'Kliknij, aby zwinąć / rozwinąć':
+        'Click to collapse / expand',
+    'Konsola':
+        'Console',
     '⏻  WYJŚCIE  ON':
         '⏻  OUTPUT  ON',
     '⏻  WYJŚCIE  OFF':

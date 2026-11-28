@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLab
 
 from . import theme as T
 from .i18n import tr
-from .widgets import mono_font, resizable_columns, with_tip
+from .widgets import Collapsible, mono_font, resizable_columns, with_tip
 
 STATUS_COLORS = {"ok": T.C_OK, "warn": T.C_WARN, "fail": T.C_BAD}
 STATUS_ICONS = {"ok": "✓", "warn": "!", "fail": "✗"}
@@ -342,7 +342,11 @@ class DataView(QWidget):
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setMaximumHeight(200)
         with_tip(self.table, tr("Najnowsza wartość każdej wielkości zwróconej przez firmware (komendy i etapy cyklu)"))
-        lay.addWidget(self.table)
+        self.table_fold = Collapsible(tr("Tabela wartości"), self.table)
+        lay.addWidget(self.table_fold)
+        chart = QWidget()
+        cl = QVBoxLayout(chart)
+        cl.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         lbl = QLabel(tr("Wykres:"))
         lbl.setObjectName("muted")
@@ -350,14 +354,16 @@ class DataView(QWidget):
         with_tip(self.series, tr("Wielkość liczbowa do pokazania na wykresie w czasie"))
         row.addWidget(lbl)
         row.addWidget(self.series, 1)
-        lay.addLayout(row)
+        cl.addLayout(row)
         self.plot = pg.PlotWidget(axisItems={"bottom": pg.DateAxisItem(orientation="bottom")})
         self.plot.showGrid(x=True, y=True, alpha=0.15)
         self.plot.setMinimumHeight(160)
         self.plot.getAxis("left").enableAutoSIPrefix(False)   # firmware units ("mV") must not become "kmV"
         self.curve = self.plot.plot(pen=pg.mkPen(T.C_TEAL, width=2), symbol="o", symbolSize=5,
                                     symbolBrush=T.C_TEAL, symbolPen=None)
-        lay.addWidget(self.plot, 1)
+        cl.addWidget(self.plot, 1)
+        self.chart_fold = Collapsible(tr("Wykres wielkości w czasie"), chart)
+        lay.addWidget(self.chart_fold, 1)
         self.series.currentIndexChanged.connect(lambda _: self.redraw())
         self._points = []
         self._names = {}

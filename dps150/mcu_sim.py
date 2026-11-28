@@ -193,6 +193,7 @@ class SimulatedMcu:
             rssi = random.randint(-86, -78)
             self._say("DATA", cid, "rssi", rssi, "dBm")
             self._say("DATA", cid, "tx_power", 19.5, "dBm")
+            self._say("DATA", cid, "connected", "true" if rssi > -84 else "false")
             status, msg = ("warn", f"weak signal {rssi} dBm") if rssi < -80 else ("ok", "")
         elif cid == "battery_check":
             self._say("DATA", cid, "vbat", f"{3.92 + random.gauss(0, 0.01):.3f}", "V")

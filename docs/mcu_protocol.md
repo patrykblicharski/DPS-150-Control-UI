@@ -88,10 +88,11 @@ Example exchange:
 | **⚡ Energy** | Duty-cycle stages: count, duration, mean current, charge per execution, share, **Δ vs baseline** from the selective test, latest data, editable *executions per hour* and the **battery calculator**. |
 | **▶ Stages** | Every stage with an argument field – run it on demand (`EXEC`) once, N times or in a loop; *Stage sequence* runs all of them in order. |
 | **🩺 Diagnostics** | `diag` commands with their last status; each one – and *Run all diagnostics* – can run N times or in a loop (∞) and summarises `OK / WARN / FAIL`, duration and min / mean / max / σ of every numeric result. |
-| **📏 Measurements** | `data` commands, a table with the latest value of every quantity and a time plot of the selected numeric series. |
+| **📏 Measurements** | `data` commands, a table with the latest value of every quantity and a time plot of the selected numeric series (both sections fold away). |
 | **🔧 Service** | `maint` commands (device info, counters, reboot, …). |
 | **📋 Results** | History of every command / on-demand stage: time, arguments, status, duration, **charge used during it**, data and message – exportable to CSV. |
 | **⌨ Log** | Raw UART log. |
+| **📈 Activity recording** (window) | Live supply chart with **● REC / ■ Stop**. While recording, every activity is listed – commands, on-demand stages, duty-cycle stages, selective tests and `MARK`s; repeats of the same activity with the same arguments gather in one entry (e.g. *ADC read (34) ×5*). Numeric and boolean (`true/false`, `on/off`, `yes/no`, `high/low`) results can be checked to get their own chart row; text results appear in the marker's tooltip. Markers can be switched per entry; a burst of repeats is labelled once (*ADC read ×5*). *To Analysis* saves the recording with its markers to a temporary CSV and opens it in Analysis; *Export data* writes every event with its results. A fold-out console at the bottom shows the MCU log or the supply's frames. |
 
 Repeated runs are sent one at a time: the next `EXEC` goes out only after the previous `END`
 (or after 20 s without an answer, booked as *fail*); an `ERR` is booked as *fail* and the series

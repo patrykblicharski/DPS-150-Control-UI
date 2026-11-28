@@ -27,7 +27,7 @@ from .profiles import ProfilesCard
 from .mcu_tab import McuTab
 from .test_tabs import ProfilerTab, SmokeTestTab
 from .tools import IVCurveTab, SequencerTab
-from .widgets import (Card, Chip, FitScrollArea, FlowLayout, OutputButton, PresetButton, Readout, SetpointControl, add_row,
+from .widgets import (Card, Chip, ConsoleDrawer, FitScrollArea, FlowLayout, console_feed, OutputButton, PresetButton, Readout, SetpointControl, add_row,
                       dspin, with_tip)
 
 SIM_PORT = "__sim__"
@@ -246,7 +246,7 @@ class MainWindow(QMainWindow):
                           lambda: self.port_box.currentData() if self.dev.connected else None,
                           on_capture=self.analysis.add_file)
         pages = [
-            (self.plot, tr("📈 Wykres"), tr("Wykres napięcia, prądu i mocy na żywo, znaczniki, nagrywanie CSV"), False),
+            (self._chart_page(), tr("📈 Wykres"), tr("Wykres napięcia, prądu i mocy na żywo, znaczniki, nagrywanie CSV"), False),
             (self.analysis, tr("🔍 Analiza"), tr("Porównywanie nagrań i histogramy"), True),
             (self.seq, tr("⏱ Sekwencer"), tr("Program kroków napięcie/prąd/czas"), True),
             (self.iv, tr("〽 Krzywa I-U"), tr("Charakterystyka prądowo-napięciowa elementów"), True),
@@ -382,6 +382,18 @@ class MainWindow(QMainWindow):
         lay.setRowStretch(2, 1)
         lay.setColumnStretch(0, 1)
         lay.setColumnStretch(1, 1)
+        return w
+
+    def _chart_page(self) -> QWidget:
+        """The live chart with a fold-out console preview at the bottom."""
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 6)
+        lay.setSpacing(0)
+        lay.addWidget(self.plot, 1)
+        self.chart_console = ConsoleDrawer("mcu")
+        self.chart_console.setContentsMargins(10, 0, 10, 0)
+        lay.addWidget(self.chart_console)
         return w
 
     def _build_console_tab(self) -> QWidget:
@@ -647,8 +659,10 @@ class MainWindow(QMainWindow):
                 dec = "  → " + ", ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in d.items())
             elif raw[2] == P.ALL:
                 dec = "  → " + tr("pełny stan")
-        self.console.appendHtml(f"<span style='color:{T.MUTED}'>{ts}</span> <b style='color:{col}'>{direction}</b> "
-                                f"<span>{txt}</span><span style='color:{T.MUTED}'>{dec}</span>")
+        h = (f"<span style='color:{T.MUTED}'>{ts}</span> <b style='color:{col}'>{direction}</b> "
+             f"<span>{txt}</span><span style='color:{T.MUTED}'>{dec}</span>")
+        self.console.appendHtml(h)
+        console_feed().line.emit("dps", h)
 
     def _send_raw(self):
         text = self.raw_in.currentText().strip()
