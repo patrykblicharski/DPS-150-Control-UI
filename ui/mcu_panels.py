@@ -4,14 +4,14 @@ from __future__ import annotations
 from datetime import datetime
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import theme as T
 from .i18n import tr
-from .widgets import mono_font, with_tip
+from .widgets import mono_font, resizable_columns, with_tip
 
 STATUS_COLORS = {"ok": T.C_OK, "warn": T.C_WARN, "fail": T.C_BAD}
 STATUS_ICONS = {"ok": "✓", "warn": "!", "fail": "✗"}
@@ -37,16 +37,38 @@ def fmt_data(points, limit: int = 6) -> str:
 
 
 class CommandPanel(QWidget):
-    """List of the firmware's commands of one group with argument fields and run buttons."""
-    run_requested = Signal(str, str)        # command id, arguments
+    """Commands (or stages) of one group: argument field, repeat count, run button and
+    a full-width answer that expands under each card. An optional header runs the
+    whole group (all diagnostics / the stage sequence) N times or in a loop."""
+    run_requested = Signal(str, str, int)     # id, arguments, repetitions (0 = loop until stopped)
+    run_all_requested = Signal(int)           # repetitions of the whole group
+    stop_requested = Signal()
 
-    def __init__(self, group: str, empty_text: str, parent=None):
+    MAX_LINES = 16      # taller answers scroll inside the field
+
+    def __init__(self, group: str, empty_text: str, all_text: str = "", all_tip: str = "", parent=None):
         super().__init__(parent)
         self.group = group
         self.rows: dict[str, dict] = {}
+        self.running: str | None = None       # id, "__all__" or None
+        self._all_text = all_text
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(6)
+        self.all_btn = None
+        if all_text:
+            bar = QHBoxLayout()
+            self.all_btn = with_tip(QPushButton(all_text), all_tip)
+            self.all_btn.setObjectName("primary")
+            self.all_reps = self._reps_spin()
+            self.summary = QLabel("")
+            self.summary.setFont(mono_font(10.5))
+            self.summary.setWordWrap(True)
+            bar.addWidget(self.all_btn)
+            bar.addWidget(self.all_reps)
+            bar.addWidget(self.summary, 1)
+            self.lay.addLayout(bar)
+            self.all_btn.clicked.connect(self._all_clicked)
         self.empty = QLabel(empty_text)
         self.empty.setObjectName("muted")
         self.empty.setWordWrap(True)
@@ -60,8 +82,21 @@ class CommandPanel(QWidget):
         self.lay.addWidget(self.grid_w)
         self.lay.addStretch()
 
+    @staticmethod
+    def _reps_spin():
+        from PySide6.QtWidgets import QSpinBox
+        sp = QSpinBox()
+        sp.setRange(0, 100000)
+        sp.setValue(1)
+        sp.setSuffix(" ×")
+        sp.setSpecialValueText("∞")
+        sp.setFixedWidth(78)
+        with_tip(sp, tr("Ile razy wykonać (każde wywołanie czeka na odpowiedź poprzedniego). "
+                        "∞ – w pętli, aż do zatrzymania."))
+        return sp
+
     def set_commands(self, commands):
-        """commands: iterable of dps150.mcu.Command of this group (definition order)."""
+        """commands: stages / commands of all groups; the panel keeps its own group (definition order)."""
         cmds = [c for c in commands if getattr(c, "group", "stage") == self.group]
         if [c.id for c in cmds] == list(self.rows):
             return
@@ -71,6 +106,9 @@ class CommandPanel(QWidget):
                 w.deleteLater()
         self.rows.clear()
         self.empty.setVisible(not cmds)
+        if self.all_btn is not None:
+            self.all_btn.setVisible(bool(cmds))
+            self.all_reps.setVisible(bool(cmds))
         for r, c in enumerate(cmds):
             card = QFrame()
             card.setObjectName("cmdrow")
@@ -96,28 +134,69 @@ class CommandPanel(QWidget):
             result.setMinimumWidth(80)
             result.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             cl.addWidget(result)
-            run = with_tip(QPushButton("▶"), tr("Wykonaj komendę na urządzeniu"))
+            reps = self._reps_spin()
+            cl.addWidget(reps)
+            run = with_tip(QPushButton("▶"), tr("Wykonaj na urządzeniu (ponownie: zatrzymaj serię)"))
             run.setFixedWidth(40)
-            run.clicked.connect(lambda _=False, cid=c.id, a=args: self.run_requested.emit(cid, a.text().strip() if a else ""))
+            run.clicked.connect(lambda _=False, cid=c.id: self._run_clicked(cid))
             if args is not None:
                 args.returnPressed.connect(run.click)
             cl.addWidget(run)
-            # full-width response, shown after the first answer and sized to its number of lines
+            # full-width answer, shown after the first response and sized to its number of lines
             out = QPlainTextEdit()
             out.setReadOnly(True)
             out.setFont(mono_font(9, False))
             out.setLineWrapMode(QPlainTextEdit.WidgetWidth)
-            out.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             out.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             with_tip(out, tr("Odpowiedź urządzenia: komunikat i zwrócone wartości (można zaznaczyć i skopiować)"))
             out.hide()
             outer.addWidget(out)
             self.grid.addWidget(card, r, 0)
-            self.rows[c.id] = {"result": result, "run": run, "out": out}
+            self.rows[c.id] = {"result": result, "run": run, "out": out, "args": args, "reps": reps}
 
-    MAX_LINES = 14      # taller answers scroll inside the field
+    # ---------------------------------------------------------------- running
+    def _run_clicked(self, cid):
+        if self.running:                       # any running series in this panel: stop it
+            self.stop_requested.emit()
+            return
+        row = self.rows[cid]
+        a = row["args"].text().strip() if row["args"] else ""
+        self.run_requested.emit(cid, a, row["reps"].value())
 
-    def show_result(self, ex):
+    def _all_clicked(self):
+        if self.running:
+            self.stop_requested.emit()
+            return
+        self.run_all_requested.emit(self.all_reps.value())
+
+    def args_of(self, cid) -> str:
+        row = self.rows.get(cid)
+        return row["args"].text().strip() if row and row["args"] else ""
+
+    def set_running(self, what: str | None):
+        """what: command id, "__all__" or None (idle)."""
+        self.running = what
+        for cid, row in self.rows.items():
+            active = what is not None and (what == cid or what == "__all__")
+            row["run"].setText("■" if what == cid else "▶")
+            row["run"].setStyleSheet(f"color: {T.C_BAD};" if what == cid else "")
+            row["reps"].setEnabled(what is None)
+            row["run"].setToolTip(tr("Zatrzymaj bieżącą serię") if what is not None and not active
+                                  else tr("Wykonaj na urządzeniu (ponownie: zatrzymaj serię)"))
+        if self.all_btn is not None:
+            self.all_btn.setText(tr("■ Zatrzymaj") if what == "__all__" else self._all_text)
+            self.all_reps.setEnabled(what is None)
+
+    def set_all_text(self, text):
+        self._all_text = text
+
+    def set_busy(self, cid: str):
+        row = self.rows.get(cid)
+        if row:
+            row["result"].setText(f"<span style='color:{T.C_I}'>…</span>")
+
+    def show_result(self, ex, series: list | None = None):
+        """Last answer of ``ex.id`` plus, during / after a series, statistics of all its runs."""
         row = self.rows.get(ex.id)
         if not row:
             return
@@ -134,22 +213,63 @@ class CommandPanel(QWidget):
         lines += [f"{p.key.ljust(width)} = {fmt_value(p.value, p.unit)}" for p in ex.data]
         if len(lines) == 1:
             lines.append(tr("(brak zwróconych danych)"))
+        if series and len(series) > 1:
+            lines += [""] + series_summary(series)
         out = row["out"]
         out.setPlainText("\n".join(lines))
         out.setStyleSheet(f"QPlainTextEdit {{ background: {T.BG}; border: 1px solid {T.mix(col, T.BORDER, 0.45)};"
                           f" border-left: 3px solid {col}; border-radius: 6px; padding: 2px 6px; }}")
-        lh = out.fontMetrics().lineSpacing()
-        out.setFixedHeight(min(len(lines), self.MAX_LINES) * lh + 14)
         out.show()
+        self._fit(out)
+        QTimer.singleShot(0, lambda o=out: self._fit(o))     # again once the card has its final width
 
-    def set_busy(self, cid: str):
-        row = self.rows.get(cid)
-        if row:
-            row["result"].setText(f"<span style='color:{T.C_I}'>…</span>")
+    def _fit(self, out):
+        """Height = laid-out lines of the answer (wrapping included), at most MAX_LINES."""
+        doc = out.document()
+        lines = max(1, int(doc.size().height()))             # QPlainTextDocumentLayout: height in lines
+        lh = out.fontMetrics().lineSpacing()
+        chrome = 2 * out.frameWidth() + int(2 * doc.documentMargin()) + 8
+        out.setFixedHeight(min(lines, self.MAX_LINES) * lh + chrome)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        for row in self.rows.values():
+            if row["out"].isVisible():
+                QTimer.singleShot(0, lambda o=row["out"]: self._fit(o))
 
     def set_enabled(self, on: bool):
         for row in self.rows.values():
             row["run"].setEnabled(on)
+        if self.all_btn is not None:
+            self.all_btn.setEnabled(on)
+
+
+def series_summary(runs) -> list[str]:
+    """Statistics of repeated runs of one command: statuses, duration and every numeric value."""
+    n = len(runs)
+    cnt = {s: sum(1 for r in runs if r.status == s) for s in ("ok", "warn", "fail")}
+    d = [(r.t1 - r.t0) * 1000 for r in runs]
+    out = [tr("Seria: {n}× · ✓ {ok} · ! {warn} · ✗ {fail}", n=n, **cnt),
+           tr("czas: śr. {a} ms  (min {lo} / max {hi})", a=f"{sum(d) / n:.0f}", lo=f"{min(d):.0f}", hi=f"{max(d):.0f}")]
+    values: dict[str, list] = {}
+    units: dict[str, str] = {}
+    for r in runs:
+        for p in r.data:
+            if isinstance(p.value, float):
+                values.setdefault(p.key, []).append(p.value)
+                units[p.key] = p.unit
+    width = max((len(k) for k in values), default=0)
+    for k, vs in values.items():
+        avg = sum(vs) / len(vs)
+        sd = (sum((v - avg) ** 2 for v in vs) / len(vs)) ** 0.5
+        u = f" {units[k]}" if units[k] else ""
+        out.append(f"{k.ljust(width)}: " + tr("śr. {a} · min {lo} · max {hi} · σ {sd}{u}",
+                                                a=f"{avg:.4g}", lo=f"{min(vs):.4g}", hi=f"{max(vs):.4g}",
+                                                sd=f"{sd:.3g}", u=u))
+    msgs = {r.msg for r in runs if r.msg and r.status != "ok"}
+    for m in list(msgs)[:3]:
+        out.append("⚠ " + m)
+    return out
 
 
 class ResultsTable(QTableWidget):
@@ -169,9 +289,7 @@ class ResultsTable(QTableWidget):
         self.setHorizontalHeaderLabels([h for h, _ in heads])
         for c, (_, tip) in enumerate(heads):
             self.horizontalHeaderItem(c).setToolTip(tip)
-        hh = self.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(6, QHeaderView.Stretch)
+        resizable_columns(self, [70, 170, 60, 80, 75, 80, 380, 200])
         self.verticalHeader().setVisible(False)
         self.setEditTriggers(QTableWidget.NoEditTriggers)
         self.setWordWrap(True)
@@ -219,7 +337,7 @@ class DataView(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels([tr("Źródło"), tr("Wielkość"), tr("Wartość"), tr("Odebrano")])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        resizable_columns(self.table, [200, 160, 160, 90])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setMaximumHeight(200)

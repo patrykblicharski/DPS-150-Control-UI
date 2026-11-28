@@ -17,6 +17,7 @@ knowledge of the firmware (see docs/mcu_protocol.md and examples/esp32_mcu_event
 
 Lines arriving in one USB packet share a PC time stamp, so the firmware may add
 its own millisecond clock (t=) to BEGIN/END; durations are then taken from it.
+                #DPS MARK "<name>" ["<description>"]   custom marker on the chart
                 #DPS SLEEP <ms>  /  #DPS BOOT [reason=<n>]  /  #DPS OK <cmd>  /  #DPS ERR "<text>"
 
 Every received line is time-stamped with the PC clock – the same clock that
@@ -188,6 +189,14 @@ class DataPoint:
 
 
 @dataclass
+class Mark:
+    """A custom marker sent by the firmware (#DPS MARK)."""
+    t: float
+    name: str
+    desc: str = ""
+
+
+@dataclass
 class Execution:
     """One run of a command or stage with its outcome (#DPS BEGIN … DATA … END status=…)."""
     id: str
@@ -228,6 +237,7 @@ class EventLog:
     executions: list = field(default_factory=list)     # Execution – commands and on-demand stage runs
     data: list = field(default_factory=list)           # every DataPoint received
     last_data: dict = field(default_factory=dict)      # id -> {key: (value, unit)}
+    marks: list = field(default_factory=list)          # Mark
     _open: dict = field(default_factory=dict)          # id -> (PC time, MCU ms | None) of BEGIN
     _open_data: dict = field(default_factory=dict)     # id -> [DataPoint] collected between BEGIN and END
     _exec_args: dict = field(default_factory=dict)     # id -> args of a pending EXEC
@@ -307,6 +317,10 @@ class EventLog:
                 ex = Execution(sid, t0, m.t, status, msg, points, self._exec_args.pop(sid, ""))
                 self.executions.append(ex)
                 return ex
+        elif m.kind == "MARK" and m.args:
+            mk = Mark(m.t, m.args[0], m.args[1] if len(m.args) > 1 else m.kv.get("desc", ""))
+            self.marks.append(mk)
+            return mk
         elif m.kind == "SLEEP" and m.args:
             try:
                 self.sleeps.append((m.t, m.t + float(m.args[0]) / 1000.0))

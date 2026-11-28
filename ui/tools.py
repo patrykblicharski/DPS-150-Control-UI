@@ -10,13 +10,13 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout,
-                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
+                               QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import theme as T
 from .automation import AutomationTab
 from .i18n import tr
-from .widgets import FlowLayout, add_row, dspin, ispin, with_tip
+from .widgets import resizable_columns, FlowLayout, add_row, dspin, ispin, with_tip
 
 
 class SequencerTab(AutomationTab):
@@ -46,7 +46,7 @@ class SequencerTab(AutomationTab):
                     tr("Czy wyjście ma być włączone w tym kroku (odznacz, aby zrobić przerwę bez napięcia)")]
         for c, tip in enumerate(hdr_tips):
             self.table.horizontalHeaderItem(c).setToolTip(tip)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        resizable_columns(self.table, [130, 130, 130, 100])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.verticalHeader().setDefaultSectionSize(26)
         with_tip(self.table, tr("Kliknij dwukrotnie komórkę, aby ją edytować. Kolumna „Wyjście” to pole wyboru."))

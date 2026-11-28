@@ -16,17 +16,17 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from dps150.device import list_ports
-from dps150.mcu import EventLog, Execution, Interval, McuLink, battery_estimate, charge, summarize
+from dps150.mcu import EventLog, Execution, Interval, Mark, McuLink, battery_estimate, charge, summarize
 
 from . import theme as T
 from .automation import AutomationTab
 from .i18n import tr
 from .mcu_panels import CommandPanel, DataView, ResultsTable, fmt_value
-from .widgets import add_row, dspin, ispin, mono_font, with_tip
+from .widgets import add_row, dspin, ispin, mono_font, resizable_columns, with_tip
 
 DEMO_MCU = "__demo_mcu__"
 STAGE_COLORS = ["#ffc857", "#3fd0ff", "#2ee6a6", "#ff8a4c", "#a78bfa", "#ff5fa2", "#2dd4bf", "#5b8cff"]
@@ -52,13 +52,16 @@ class McuTab(AutomationTab):
     link_error = Signal(str)
     selective_row = Signal(str, dict)
 
-    def __init__(self, get_device, get_samples, plot, get_dps_sim, get_dps_port=lambda: None, parent=None):
+    def __init__(self, get_device, get_samples, plot, get_dps_sim, get_dps_port=lambda: None,
+                 on_capture=None, parent=None):
         super().__init__(get_device, parent)
         self.title = tr("Zdarzenia MCU")
         self.get_samples = get_samples
         self.plot = plot
         self.get_dps_sim = get_dps_sim
         self.get_dps_port = get_dps_port
+        self.on_capture = on_capture or (lambda path, name: None)   # selective-test recording -> Analysis
+        self._test_marks: list = []
         self.log = EventLog()
         self.link = McuLink(on_line=self._on_line_thread, on_error=self.link_error.emit)
         self._q: queue.Queue = queue.Queue()
@@ -69,8 +72,7 @@ class McuTab(AutomationTab):
         self._hello_tries = 0
         self._filling = False
         self._sim_mcu = None
-        self._diag_queue: list[str] = []
-        self._diag_results: list = []
+        self._series: dict | None = None         # running series of EXECs (see start_series)
         self._pending: dict[str, float] = {}     # command id -> time sent (timeout watch)
 
         root = QVBoxLayout(self)
@@ -181,10 +183,8 @@ class McuTab(AutomationTab):
         self.table.setHorizontalHeaderLabels([h for h, _ in heads])
         for c, (_, tip) in enumerate(heads):
             self.table.horizontalHeaderItem(c).setToolTip(tip)
-        hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(0, QHeaderView.Stretch)
-        hh.setMinimumSectionSize(56)
+        resizable_columns(self.table, [300, 60, 80, 105, 90, 95, 70, 90])
+        self.table.horizontalHeader().sectionResized.connect(lambda *_: self._fit_rows())
         self.table.setWordWrap(True)
         self.table.verticalHeader().setVisible(False)
         self.table.setMinimumHeight(170)
@@ -214,22 +214,19 @@ class McuTab(AutomationTab):
                   tr("Firmware nie zgłosił komend pomiarowych (#DPS CMD … data …).")),
                  ("maint", tr("🔧 Serwis"), tr("Komendy serwisowe: informacje o urządzeniu, liczniki, restart"),
                   tr("Firmware nie zgłosił komend serwisowych (#DPS CMD … maint …)."))]
+        all_specs = {"diag": (tr("▶ Uruchom wszystkie diagnostyki"),
+                              tr("Wykonuje po kolei wszystkie komendy diagnostyczne (N razy lub w pętli) i podsumowuje wynik")),
+                     "stage": (tr("▶ Sekwencja etapów"),
+                               tr("Wykonuje po kolei wszystkie etapy z wpisanymi parametrami (N razy lub w pętli)"))}
         for group, title, tip, empty in specs:
             page = QWidget()
             pl2 = QVBoxLayout(page)
             pl2.setContentsMargins(8, 8, 8, 8)
-            if group == "diag":
-                bar = QHBoxLayout()
-                self.diag_all_btn = with_tip(QPushButton(tr("▶ Uruchom wszystkie diagnostyki")),
-                                             tr("Wykonuje po kolei wszystkie komendy diagnostyczne i podsumowuje wynik"))
-                self.diag_all_btn.setObjectName("primary")
-                self.diag_summary = QLabel("")
-                self.diag_summary.setFont(mono_font(11))
-                bar.addWidget(self.diag_all_btn)
-                bar.addWidget(self.diag_summary, 1)
-                pl2.addLayout(bar)
-            panel = CommandPanel(group, empty)
-            panel.run_requested.connect(self.exec_command)
+            all_text, all_tip = all_specs.get(group, ("", ""))
+            panel = CommandPanel(group, empty, all_text, all_tip)
+            panel.run_requested.connect(lambda cid, a, n: self.start_series([(cid, a)], n, cid))
+            panel.run_all_requested.connect(lambda n, g=group: self.run_group(g, n))
+            panel.stop_requested.connect(self.stop_series)
             self.panels[group] = panel
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
@@ -286,7 +283,6 @@ class McuTab(AutomationTab):
         self.line_rx.connect(self._on_line)
         self.link_error.connect(self._on_link_error)
         self.selective_row.connect(self._on_selective)
-        self.diag_all_btn.clicked.connect(self.run_all_diagnostics)
         self._hello_timer = QTimer(self, interval=1000, timeout=self._hello_tick)
         self._stats_timer = QTimer(self, interval=1000, timeout=self._tick)
         self._stats_timer.start()
@@ -347,7 +343,7 @@ class McuTab(AutomationTab):
         self.conn_btn.setObjectName("danger" if on else "primary")
         self.conn_btn.style().unpolish(self.conn_btn)
         self.conn_btn.style().polish(self.conn_btn)
-        for w in (self.hello_btn, self.cycle_btn, self.diag_all_btn):
+        for w in (self.hello_btn, self.cycle_btn):
             w.setEnabled(on)
         for p in self.panels.values():
             p.set_enabled(on)
@@ -407,12 +403,19 @@ class McuTab(AutomationTab):
                 self.refresh_stats()
         elif msg.kind == "DATA":
             self.data_view.update(self.log.data, self.log.name_of)
-        elif msg.kind == "ERR" and self._diag_queue:
-            self._next_diag()
+        elif msg.kind == "ERR" and self._series:
+            # the firmware rejected the current command: book it as a failure and carry on
+            cid = self._series["items"][self._series["idx"]][0]
+            self._pending.pop(cid, None)
+            ex = Execution(cid, msg.t, msg.t, "fail", msg.args[0] if msg.args else "ERR", [], "", measured=False)
+            self.log.executions.append(ex)
+            self._on_execution(ex)
         if isinstance(res, Interval) and self.show_regions.isChecked():
             self.plot.add_region(res.t0, res.t1, self.log.name_of(res.stage), self._color(res.stage))
         elif isinstance(res, Execution):
             self._on_execution(res)
+        elif isinstance(res, Mark):
+            self.plot.add_marker(res.name, res.t, res.desc, T.C_FUCHSIA)
 
     # ---------------------------------------------------------------- commands
     def exec_command(self, cid: str, args: str = ""):
@@ -429,37 +432,89 @@ class McuTab(AutomationTab):
     def _on_execution(self, ex):
         self._pending.pop(ex.id, None)
         self.results.add(ex, self.log.name_of(ex.id))
+        sr = self._series
+        in_series = sr is not None and ex.id == sr["items"][sr["idx"]][0]
+        if in_series:
+            sr["runs"].setdefault(ex.id, []).append(ex)
         obj = self.log.commands.get(ex.id) or self.log.stages.get(ex.id)
         if obj:
-            self.panels[obj.group].show_result(ex)
-        if self._diag_queue and ex.id == self._diag_queue[0]:
-            self._diag_results.append(ex)
-            self._next_diag()
+            self.panels[obj.group].show_result(ex, sr["runs"].get(ex.id) if in_series else None)
+        if in_series:
+            self._series_next()
 
-    def run_all_diagnostics(self):
-        ids = [c.id for c in self.log.commands.values() if c.group == "diag"]
-        if not ids:
-            return
-        self._diag_queue = ids
-        self._diag_results = []
-        self.diag_summary.setText(tr("Diagnostyka w toku… 0/{n}", n=len(ids)))
-        self.diag_all_btn.setEnabled(False)
-        self.exec_command(ids[0])
+    # ---------------------------------------------------------------- series (N times / loop)
+    def run_group(self, group: str, reps: int):
+        """All diagnostics, or the whole stage sequence, one after another – N times or in a loop."""
+        if group == "stage":
+            items = [(sid, self.panels["stage"].args_of(sid)) for sid in self.log.stages]
+        else:
+            items = [(c.id, self.panels[group].args_of(c.id)) for c in self.log.commands.values() if c.group == group]
+        if items:
+            self.start_series(items, reps, "__all__", group)
 
-    def _next_diag(self):
-        done = self._diag_queue.pop(0) if self._diag_queue else None
-        if done and not any(r.id == done for r in self._diag_results):
-            self._diag_results.append(Execution(done, time.time(), time.time(), "fail", tr("brak odpowiedzi"),
-                                                measured=False))
-        if self._diag_queue:
-            n = len(self._diag_results) + len(self._diag_queue)
-            self.diag_summary.setText(tr("Diagnostyka w toku… {k}/{n}", k=len(self._diag_results), n=n))
-            self.exec_command(self._diag_queue[0])
+    def start_series(self, items, reps: int, running: str, group: str | None = None):
+        """Execute ``items`` [(id, args)] in order, ``reps`` times (0 = until stopped); every EXEC
+        waits for the answer of the previous one."""
+        if not self.link.connected or not self.log.device:
+            QMessageBox.information(self, tr("Brak MCU"), tr("Połącz się z MCU i przywitaj – firmware musi przesłać listę komend."))
             return
-        cnt = {s: sum(1 for r in self._diag_results if r.status == s) for s in ("ok", "warn", "fail")}
+        if self._series:
+            self.stop_series()
+        first = self.log.commands.get(items[0][0]) or self.log.stages.get(items[0][0])
+        group = group or (first.group if first else "diag")
+        self._series = {"items": items, "reps": reps, "rep": 0, "idx": 0, "runs": {}, "group": group,
+                        "stop": False, "t0": time.time()}
+        self.panels[group].set_running(running)
+        self._series_label()
+        self._series_send()
+
+    def stop_series(self):
+        if self._series:
+            self._series["stop"] = True            # finishes when the command in flight answers
+            self._series_label()
+            if not self._pending:
+                self._series_end()
+
+    def _series_send(self):
+        sr = self._series
+        cid, args = sr["items"][sr["idx"]]
+        self.exec_command(cid, args)
+
+    def _series_next(self):
+        sr = self._series
+        sr["idx"] += 1
+        if sr["idx"] >= len(sr["items"]):
+            sr["idx"] = 0
+            sr["rep"] += 1
+        done = sr["stop"] or (sr["reps"] and sr["rep"] >= sr["reps"]) or not self.link.connected
+        self._series_label()
+        if done:
+            self._series_end()
+        else:
+            QTimer.singleShot(0, self._series_send)
+
+    def _series_end(self):
+        sr, self._series = self._series, None
+        if sr:
+            self.panels[sr["group"]].set_running(None)
+            self._series_label(sr, final=True)
+
+    def _series_label(self, sr=None, final=False):
+        sr = sr or self._series
+        panel = self.panels.get(sr["group"]) if sr else None
+        if not panel or panel.all_btn is None:
+            return
+        runs = [r for lst in sr["runs"].values() for r in lst]
+        cnt = {s: sum(1 for r in runs if r.status == s) for s in ("ok", "warn", "fail")}
         col = T.C_BAD if cnt["fail"] else (T.C_WARN if cnt["warn"] else T.C_OK)
-        self.diag_summary.setText(f"<b style='color:{col}'>" + tr("{ok} OK · {warn} WARN · {fail} FAIL", **cnt) + "</b>")
-        self.diag_all_btn.setEnabled(self.link.connected)
+        current = sr["rep"] if final else sr["rep"] + 1          # pass in progress (1-based)
+        if sr["reps"]:
+            current = min(current, sr["reps"])
+        total = str(sr["reps"]) if sr["reps"] else "∞"
+        state = tr("zakończono") if final else (tr("zatrzymywanie…") if sr["stop"] else tr("w toku"))
+        panel.summary.setText(f"<b style='color:{col}'>" + tr("{ok} OK · {warn} WARN · {fail} FAIL", **cnt) + "</b>"
+                              f" <span style='color:{T.MUTED}'>· " + tr("przebieg {r}/{n}", r=current, n=total)
+                              + f" · {state}</span>")
 
     def _tick(self):
         self.refresh_stats()
@@ -633,6 +688,8 @@ class McuTab(AutomationTab):
         while not self._q.empty():
             self._q.get_nowait()
         self._test_t0 = time.time()
+        self._test_marks = []
+        self.plot.add_marker(tr("Test wybiórczy"), self._test_t0, tr("pomiar bazowy"), T.C_FUCHSIA)
         return self.launch(self._run_selective, self.base_s.value(), self.stage_ms.value(), list(self.log.stages))
 
     def _wait_msg(self, kind, sid=None, timeout=5.0):
@@ -678,6 +735,7 @@ class McuTab(AutomationTab):
                 continue
             n = max(1, int(e.kv.get("n", 1)))
             dur = e.t - b.t
+            self._test_marks.append((b.t, self.log.name_of(sid), tr("{n}× w pętli", n=n)))
             mean = self._window_current(b.t, e.t)
             self.selective_row.emit(sid, {"mean": mean, "delta": mean - base, "time_exec": dur / n,
                                           "gross_exec": mean * dur / n, "net_exec": (mean - base) * dur / n, "n": n})
@@ -688,6 +746,40 @@ class McuTab(AutomationTab):
     def on_finished(self, msg):
         # the test runs in command mode, which the accounting already leaves out
         self.refresh_stats()
+        for t, name, desc in self._test_marks:
+            self.plot.add_marker(name, t, desc, T.C_FUCHSIA)
+        QTimer.singleShot(600, self._capture_test)          # let the last samples arrive
+
+    def _capture_test(self):
+        """Cut the test out of the live chart, save it as a temporary CSV and open it in Analysis."""
+        import os
+        import tempfile
+        d = np.array(self.get_samples(), copy=True)
+        t0, t1 = getattr(self, "_test_t0", time.time()) - 1.0, time.time()
+        if not len(d):
+            return
+        d = d[(d[:, 0] >= t0) & (d[:, 0] <= t1)]
+        if len(d) < 2:
+            return
+        folder = os.path.join(tempfile.gettempdir(), "DPS150-Control")
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.now()
+        path = os.path.join(folder, f"selective_test_{stamp:%Y%m%d_%H%M%S}.csv")
+        marks = [(t, f"{n}: {ds}" if ds else n) for t, n, ds in
+                 [(self._test_t0, tr("Test wybiórczy"), tr("pomiar bazowy"))] + self._test_marks]
+        idx = {}
+        for t, text in marks:
+            k = int(np.clip(np.searchsorted(d[:, 0], t), 0, len(d) - 1))
+            idx[k] = (idx[k] + " | " if k in idx else "") + text
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f, delimiter=";")
+            w.writerow(["timestamp", "unix_s", "U_V", "I_A", "P_W", "marker"])
+            for k, (t, v, i, p) in enumerate(d):
+                w.writerow([datetime.fromtimestamp(t).isoformat(timespec="milliseconds"), f"{t:.3f}",
+                            f"{v:.4f}", f"{i:.4f}", f"{p:.4f}", idx.get(k, "")])
+        self.last_capture = path
+        self.on_capture(path, tr("Test wybiórczy {t}", t=stamp.strftime("%H:%M:%S")))
+        self.status_lbl.setText(self.status_lbl.text() + "\n" + tr("Przebieg zapisany: {p} – otwarty w Analizie", p=path))
 
     def _on_selective(self, sid, data):
         if sid != "_base":
@@ -725,7 +817,7 @@ class McuTab(AutomationTab):
                 w.writerow([iv.stage, st.name if st else "", f"{iv.t0:.3f}", f"{iv.t1:.3f}", f"{iv.t1 - iv.t0:.3f}", iv.n])
 
     def shutdown(self):
-        self._diag_queue.clear()
+        self._series = None
         self.disconnect_link()
 
 

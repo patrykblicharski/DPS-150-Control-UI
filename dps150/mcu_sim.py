@@ -31,6 +31,7 @@ COMMANDS = [
     ("stats", "data", "Counters", "Boot count, uptime and packets sent", "", 0.027, 0.01),
     ("get_info", "maint", "Device info", "Firmware version, build date and MAC address", "", 0.027, 0.01),
     ("reset_counters", "maint", "Reset counters", "Clear the boot and packet counters", "", 0.030, 0.03),
+    ("mark", "maint", "Send marker", "Put a marker with the given text on the chart", "text", 0.027, 0.01),
     ("reboot", "maint", "Reboot", "Restart the microcontroller", "", 0.027, 0.05),
 ]
 AWAKE_IDLE_A = 0.027      # awake, idle
@@ -159,6 +160,8 @@ class SimulatedMcu:
             self._env_data(sid)
         if sid == "wifi_tx":
             self.packets += n
+            if n == 1 and self.packets % 5 == 0:
+                self._say("MARK", f"batch {self.packets // 5}", f"{self.packets} packets sent so far")
         self._say("END", sid, f"n={n}")
 
     def _env_data(self, sid):
@@ -212,6 +215,9 @@ class SimulatedMcu:
         elif cid == "reset_counters":
             self.boots = self.packets = 0
             msg = "counters cleared"
+            self._say("MARK", "counters reset", "boot and packet counters cleared")
+        elif cid == "mark":
+            self._say("MARK", " ".join(args) or "manual", "sent from the service tab")
         self._say("END", cid, f"status={status}", f"msg={msg}" if msg else "msg=")
         if cid == "reboot":
             self._current(0.0)

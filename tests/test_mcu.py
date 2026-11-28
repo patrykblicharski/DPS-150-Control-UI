@@ -139,3 +139,12 @@ def test_quoted_data_stays_text():
     log.feed(parse_line('#DPS DATA info fw "1.1"', 1.0))
     log.feed(parse_line("#DPS DATA info temp 23.5 °C", 1.0))
     assert log.last_data["info"]["fw"] == ("1.1", "") and log.last_data["info"]["temp"] == (23.5, "°C")
+
+
+def test_custom_marker():
+    log = EventLog()
+    mk = log.feed(parse_line('#DPS MARK "sensor fault" "BME280 did not answer"', 7.5))
+    assert mk.t == 7.5 and mk.name == "sensor fault" and mk.desc == "BME280 did not answer"
+    mk = log.feed(parse_line('#DPS MARK "restart"', 8.0))
+    assert mk.name == "restart" and mk.desc == "" and len(log.marks) == 2
+    assert command("MARK", "batch 2", "10 packets") == '#DPS MARK "batch 2" "10 packets"\n'

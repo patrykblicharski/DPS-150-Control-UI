@@ -157,7 +157,12 @@ Every line is time-stamped on the PC clock shared with the supply's samples, so 
 * **commands announced by the firmware** in three groups – 🩺 diagnostics (with *run all* and an OK / WARN / FAIL
   summary), 📏 measurements (latest values and a time plot of any numeric result) and 🔧 service – plus ▶ stages
   that can be run on demand **with parameters**; every run lands in a 📋 results history with its status, data,
-  message and the charge it used.
+  message and the charge it used,
+* **repeated runs** – every command and stage (and *run all diagnostics* / *stage sequence*) can run N times or in
+  a loop, with a summary of statuses, durations and min / mean / max / σ of each returned value,
+* **custom markers from the firmware** – `dps.mark("sensor fault", "BME280 did not answer")` puts a named marker
+  with a description on the live chart and into CSV recordings,
+* the selective test's stretch of the chart is **saved to a temporary CSV and opened in Analysis** automatically.
 
 The protocol is documented in [docs/mcu_protocol.md](docs/mcu_protocol.md). The header-only Arduino library
 [`examples/esp32_mcu_events/dps150_link.h`](examples/esp32_mcu_events/dps150_link.h) adds it to any sketch:
@@ -178,6 +183,7 @@ dps.run("bme280");      // duty cycle: BEGIN, readBme280(""), END
 dps.poll();             // serve HELLO / EXEC / RUN / IDLE / CYCLE / SLEEP from the app
 
 // inside a stage or command:  dps.data("temp", 23.4, "°C");   return dps.warn("weak signal");
+// anywhere:                   dps.mark("sensor fault", "BME280 did not answer");
 ```
 
 The demo mode includes a virtual sensor node, so the tab can be tried without hardware.

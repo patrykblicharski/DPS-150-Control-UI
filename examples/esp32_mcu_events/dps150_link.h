@@ -13,6 +13,7 @@
 //                #DPS BEGIN <id> t=<ms> / #DPS DATA <id> <key> <value> [<unit>]
 //                #DPS END <id> t=<ms> n=<count> status=ok|warn|fail msg="<text>"
 //                (t = millis(): exact durations even when lines arrive in one USB packet)
+//                #DPS MARK "<name>" "<description>"          custom marker on the app's chart
 //                #DPS SLEEP <ms> / #DPS BOOT reason=<n> / #DPS OK <cmd> / #DPS ERR "<text>"
 //
 // Usage:
@@ -106,6 +107,14 @@ class Dps150Link {
   void data(const char *key, float value, const char *unit = "") { data(key, (double)value, unit); }
   void data(const char *key, const char *text) { io_.printf("#DPS DATA %s %s \"%s\"\n", current_, key, text); }
 
+  // custom marker on the app's live chart (also written to its CSV recordings)
+  void mark(const char *name, const char *desc = "") {
+    char n[48], d[96];
+    quoteSafe(n, sizeof(n), name);
+    quoteSafe(d, sizeof(d), desc);
+    io_.printf("#DPS MARK \"%s\" \"%s\"\n", n, d);
+  }
+
   // message for the END line; return the status, e.g.  return dps.fail("sensor not found");
   Dps150Status ok(const char *msg = "") { setMsg(msg); return Dps150Status::Ok; }
   Dps150Status warn(const char *msg) { setMsg(msg); return Dps150Status::Warn; }
@@ -173,12 +182,14 @@ class Dps150Link {
     return nullptr;
   }
 
-  void setMsg(const char *msg) {
-    strncpy(msg_, msg ? msg : "", sizeof(msg_) - 1);
-    msg_[sizeof(msg_) - 1] = 0;
-    for (char *p = msg_; *p; p++)
+  static void quoteSafe(char *dst, size_t len, const char *src) {
+    strncpy(dst, src ? src : "", len - 1);
+    dst[len - 1] = 0;
+    for (char *p = dst; *p; p++)
       if (*p == '"') *p = '\'';        // keep the quoted field intact
   }
+
+  void setMsg(const char *msg) { quoteSafe(msg_, sizeof(msg_), msg); }
 
   void begin_(const char *id) {
     current_ = id;

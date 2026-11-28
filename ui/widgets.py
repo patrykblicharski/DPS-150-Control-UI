@@ -44,6 +44,18 @@ def with_tip(widget, hint: str):
     return widget
 
 
+def resizable_columns(table, widths=None):
+    """Let the user drag column widths; the last column fills the rest of the table."""
+    from PySide6.QtWidgets import QHeaderView
+    hh = table.horizontalHeader()
+    hh.setSectionResizeMode(QHeaderView.Interactive)
+    hh.setStretchLastSection(True)
+    hh.setMinimumSectionSize(40)
+    for c, w in enumerate(widths or []):
+        table.setColumnWidth(c, w)
+    return table
+
+
 def dspin(lo, hi, val, dec=2, step=0.1, suffix="", special=None):
     s = QDoubleSpinBox()
     s.setRange(lo, hi)

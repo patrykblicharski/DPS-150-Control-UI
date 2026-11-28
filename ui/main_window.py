@@ -76,8 +76,15 @@ class MainWindow(QMainWindow):
         geo = self.settings.value("geometry")
         if geo:
             self.restoreGeometry(geo)
-        else:
-            self.resize(1400, 900)
+        # open at least 1800 × 900 (limited to the screen it is on)
+        scr = self.screen().availableGeometry() if self.screen() else None
+        min_w, min_h = 1800, 900
+        if scr is not None:
+            min_w, min_h = min(min_w, scr.width()), min(min_h, scr.height() - 40)
+        if not geo or self.width() < min_w or self.height() < min_h:
+            self.resize(max(self.width(), min_w), max(self.height(), min_h))
+            if scr is not None:
+                self.move(scr.x() + (scr.width() - self.width()) // 2, scr.y() + max(0, (scr.height() - self.height()) // 2))
         self._set_connected_ui(False)
 
     # ================================================================== build UI
@@ -236,7 +243,8 @@ class MainWindow(QMainWindow):
         self.smoke = SmokeTestTab(get_dev)
         self.charger = ChargerTab(get_dev)
         self.mcu = McuTab(get_dev, lambda: self.plot.buf.view, self.plot, lambda: self.sim,
-                          lambda: self.port_box.currentData() if self.dev.connected else None)
+                          lambda: self.port_box.currentData() if self.dev.connected else None,
+                          on_capture=self.analysis.add_file)
         pages = [
             (self.plot, tr("📈 Wykres"), tr("Wykres napięcia, prądu i mocy na żywo, znaczniki, nagrywanie CSV"), False),
             (self.analysis, tr("🔍 Analiza"), tr("Porównywanie nagrań i histogramy"), True),

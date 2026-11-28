@@ -8,14 +8,14 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QCheckBox)
 
 from dps150.analysis import integrate, load_csv
 
 from .i18n import tr
-from .widgets import add_row, ispin, with_tip
+from .widgets import resizable_columns, add_row, ispin, with_tip
 
 PALETTE = ["#5b8cff", "#ffc857", "#2ee6a6", "#ff5fa2", "#3fd0ff", "#c084fc", "#ff8a4c", "#a3e635"]
 
@@ -77,7 +77,7 @@ class AnalysisTab(QWidget):
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels([tr("Nazwa"), tr("Czas [s]"), tr("Próbki"), tr("Średnia"), tr("Min"),
                                               tr("Max"), "mAh", "mWh"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        resizable_columns(self.table, [190, 80, 80, 90, 90, 90, 80, 80])
         self.table.setMaximumHeight(160)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         rl.addWidget(self.table)
@@ -108,6 +108,13 @@ class AnalysisTab(QWidget):
         self.list.addItem(it)
         self.list.blockSignals(False)
         self.redraw()
+
+    def add_file(self, path: str, name: str | None = None):
+        """Load a CSV recording (e.g. the automatic capture of a selective test)."""
+        try:
+            self._add(name or os.path.basename(path), load_csv(path))
+        except Exception as e:
+            QMessageBox.warning(self, tr("Błąd"), tr("Nie udało się wczytać {f}:\n{e}", f=path, e=e))
 
     def add_csv(self):
         paths, _ = QFileDialog.getOpenFileNames(self, tr("Wczytaj nagrania CSV"), "", "CSV (*.csv)")
@@ -158,10 +165,11 @@ class AnalysisTab(QWidget):
             col = s["color"]
             self.plot.plot(t, y, pen=pg.mkPen(col, width=1.6), name=s["name"])
             if self.show_marks.isChecked():
-                for mt, text in s.get("markers", []):
+                for n, (mt, text) in enumerate(s.get("markers", [])):
                     self.plot.addItem(pg.InfiniteLine(pos=mt - s["t"][0], angle=90,
                                                       pen=pg.mkPen(col, width=1, style=Qt.DashDotLine),
-                                                      label=text, labelOpts={"color": col, "position": 0.9}))
+                                                      label=text, labelOpts={"color": col,
+                                                                             "position": 0.9 - 0.16 * (n % 4)}))
             # time-weighted histogram (share of time spent in each bin)
             dt = np.diff(s["t"], append=s["t"][-1])
             dt = np.where(dt > 5, 0, dt)

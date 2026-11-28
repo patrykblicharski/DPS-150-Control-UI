@@ -263,19 +263,25 @@ class LivePlot(QWidget):
         if ok:
             self.add_marker(text.strip() or f"M{len(self.markers) + 1}")
 
-    def add_marker(self, text: str, t: float | None = None):
+    def add_marker(self, text: str, t: float | None = None, desc: str = "", color: str | None = None):
+        """Vertical marker on all charts; ``desc`` shows as a tooltip and goes into CSV files."""
         d = self.buf.view
         t = t if t is not None else (d[-1, 0] if len(d) else time.time())
+        col = color or T.ACCENT
+        pos = 0.92 - 0.16 * (len(self.markers) % 4)        # staggered heights: close markers do not overlap
         items = []
         for key, pl in self.plots.items():
-            kw = {"label": text, "labelOpts": {"color": T.ACCENT, "position": 0.92, "fill": (13, 16, 22, 200)}} \
+            kw = {"label": text, "labelOpts": {"color": col, "position": pos, "fill": (13, 16, 22, 200)}} \
                 if key == "v" else {}
             ln = pg.InfiniteLine(pos=t, angle=90, movable=False,
-                                 pen=pg.mkPen(T.ACCENT, width=1.2, style=Qt.DashDotLine), **kw)
+                                 pen=pg.mkPen(col, width=1.2, style=Qt.DashDotLine), **kw)
+            if desc:
+                ln.setToolTip(f"<b>{text}</b><br>{desc}")
             pl.addItem(ln, ignoreBounds=True)
             items.append((pl, ln))
-        self.markers.append((t, text, items))
-        self._pending_marker = (self._pending_marker + " | " if self._pending_marker else "") + text
+        full = f"{text}: {desc}" if desc else text
+        self.markers.append((t, full, items))
+        self._pending_marker = (self._pending_marker + " | " if self._pending_marker else "") + full
 
     def marker_list(self) -> list[tuple[float, str]]:
         return [(t, s) for t, s, _ in self.markers]

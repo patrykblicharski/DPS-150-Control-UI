@@ -158,7 +158,13 @@ static Dps150Status maintInfo(const char *) {
 
 static Dps150Status maintResetBoots(const char *) {
   rtcBoots = 0;
+  dps.mark("boots reset", "boot counter cleared");
   return dps.ok("boot counter cleared");
+}
+
+static Dps150Status maintMark(const char *args) {
+  dps.mark((args && *args) ? args : "manual", "sent from the service tab");
+  return dps.ok("");
 }
 
 static Dps150Status maintReboot(const char *) {
@@ -176,6 +182,7 @@ static const Dps150Command CMDS[] = {
     {"uptime", "data", "Uptime and boots", "Boot counter, awake time, last reset reason", "", dataUptime},
     {"get_info", "maint", "Device info", "Firmware version, build date and MAC address", "", maintInfo},
     {"reset_boots", "maint", "Reset boot counter", "Clear the boot counter kept in RTC memory", "", maintResetBoots},
+    {"mark", "maint", "Send marker", "Put a marker with the given text on the app's chart", "text", maintMark},
     {"reboot", "maint", "Reboot", "Restart the microcontroller", "", maintReboot},
 };
 
@@ -187,6 +194,11 @@ void setup() {
             CMDS, sizeof(CMDS) / sizeof(CMDS[0]));
   dps.setCommandMode(rtcCommandMode);
   dps.boot((int)esp_reset_reason());
+  if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {            // not a normal wake-up: worth a marker
+    char d[32];
+    snprintf(d, sizeof(d), "reset reason %d", (int)esp_reset_reason());
+    dps.mark("restart", d);
+  }
 }
 
 static void serve() {

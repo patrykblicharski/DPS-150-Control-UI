@@ -53,9 +53,10 @@ share the UART.
 | `#DPS HI "<device>" fw=<version> stages=<n>` | Answer to `HELLO`. |
 | `#DPS STAGE <id> "<name>" "<description>" [args="<hint>"]` | One line per duty-cycle stage. `<id>` has no spaces; `args` lists parameters accepted when run on demand. |
 | `#DPS CMD <id> <group> "<name>" "<description>" [args="<hint>"]` | A command outside the duty cycle. `<group>`: `diag` (component test), `data` (measurement / data collection), `maint` (service). |
-| `#DPS BEGIN <id>` | A stage / command starts. |
+| `#DPS BEGIN <id> [t=<ms>]` | A stage / command starts. `t` = the MCU's `millis()` (optional) – with it the duration is exact even when `BEGIN` and `END` arrive in one USB packet. |
 | `#DPS DATA <id> <key> <value> [<unit>]` | A value produced by the running stage / command – any number of lines, numbers or quoted text. |
-| `#DPS END <id> [n=<count>] [status=ok\|warn\|fail] [msg="<text>"]` | The stage / command ends; `n` = executions inside (default 1), status defaults to `ok`. |
+| `#DPS END <id> [t=<ms>] [n=<count>] [status=ok\|warn\|fail] [msg="<text>"]` | The stage / command ends; `n` = executions inside (default 1), status defaults to `ok`. |
+| `#DPS MARK "<name>" ["<description>"]` | A custom marker: drawn on the live chart at the moment it arrives (description as a tooltip) and written to the `marker` column of CSV recordings. Any time – inside or outside a stage. |
 | `#DPS SLEEP <ms>` | Sent right before sleeping – the app books that time as *sleep*. |
 | `#DPS BOOT [reason=<n>]` | After every reset / wake-up (`esp_reset_reason()` on ESP32). |
 | `#DPS OK <cmd>` / `#DPS ERR "<text>"` | Acknowledgements and errors. |
@@ -85,12 +86,21 @@ Example exchange:
 | Sub-tab | Content |
 |---|---|
 | **⚡ Energy** | Duty-cycle stages: count, duration, mean current, charge per execution, share, **Δ vs baseline** from the selective test, latest data, editable *executions per hour* and the **battery calculator**. |
-| **▶ Stages** | Every stage with an argument field – run it once on demand (`EXEC`). |
-| **🩺 Diagnostics** | `diag` commands with their last status; *Run all diagnostics* executes them one after another and summarises `OK / WARN / FAIL`. |
+| **▶ Stages** | Every stage with an argument field – run it on demand (`EXEC`) once, N times or in a loop; *Stage sequence* runs all of them in order. |
+| **🩺 Diagnostics** | `diag` commands with their last status; each one – and *Run all diagnostics* – can run N times or in a loop (∞) and summarises `OK / WARN / FAIL`, duration and min / mean / max / σ of every numeric result. |
 | **📏 Measurements** | `data` commands, a table with the latest value of every quantity and a time plot of the selected numeric series. |
 | **🔧 Service** | `maint` commands (device info, counters, reboot, …). |
 | **📋 Results** | History of every command / on-demand stage: time, arguments, status, duration, **charge used during it**, data and message – exportable to CSV. |
 | **⌨ Log** | Raw UART log. |
+
+Repeated runs are sent one at a time: the next `EXEC` goes out only after the previous `END`
+(or after 20 s without an answer, booked as *fail*); an `ERR` is booked as *fail* and the series
+continues. Pressing the run button again stops the series.
+
+The **selective test** in *⚡ Energy* puts markers on the chart (baseline, every stage) and, when it
+finishes, cuts its stretch out of the live chart into a temporary CSV
+(`%TEMP%/DPS150-Control/selective_test_<date>_<time>.csv`, `/tmp/…` on Linux) and opens it in
+*Analysis* for comparison with earlier runs.
 
 Command mode (from `HI` to `OK CYCLE`) is left out of the duty-cycle statistics
 automatically, so diagnostics and tests do not distort the battery estimate.
@@ -139,13 +149,15 @@ static const Dps150Command CMDS[] = {
 dps.begin("Garden node", "1.4", STAGES, 1, CMDS, 1);
 dps.run("env");      // duty cycle: BEGIN, readEnv(""), END
 dps.poll();          // serve HELLO / EXEC / RUN / IDLE / CYCLE / SLEEP
+dps.mark("sensor fault", "BME280 did not answer");   // custom marker on the chart
 ```
 
 [`examples/esp32_mcu_events`](../examples/esp32_mcu_events) is a complete ESP32
 sketch: four stages (CPU load, I²C scan, LED, awake idle – with duration
 parameters), five diagnostics (I²C probe, chip info, heap, chip temperature, LED
-test), two measurements (ADC pin, uptime) and three service commands (device info,
-reset boot counter, reboot). Build it with `pio run -t upload` or the Arduino IDE.
+test), two measurements (ADC pin, uptime) and four service commands (device info,
+reset boot counter, send a marker with the given text, reboot). After a reset that is not a
+wake-up from deep sleep it sends a `restart` marker. Build it with `pio run -t upload` or the Arduino IDE.
 
 Configuration parameters (read / change / save the application's settings on the
 board) are planned as the next extension of the protocol.

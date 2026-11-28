@@ -536,14 +536,26 @@ EN: dict[str, str] = {
         'full state',
     ' · tryb DEMO':
         ' · DEMO mode',
+    'Seria: {n}× · ✓ {ok} · ! {warn} · ✗ {fail}':
+        'Series: {n}× · ✓ {ok} · ! {warn} · ✗ {fail}',
+    'czas: śr. {a} ms  (min {lo} / max {hi})':
+        'time: avg {a} ms  (min {lo} / max {hi})',
+    'Ile razy wykonać (każde wywołanie czeka na odpowiedź poprzedniego). ∞ – w pętli, aż do zatrzymania.':
+        'How many times to run (each call waits for the previous answer). ∞ – loop until stopped.',
     'Najnowsza wartość każdej wielkości zwróconej przez firmware (komendy i etapy cyklu)':
         'Latest value of every quantity returned by the firmware (commands and duty-cycle stages)',
     'Wykres:':
         'Chart:',
     'Wielkość liczbowa do pokazania na wykresie w czasie':
         'Numeric quantity to plot over time',
-    'Wykonaj komendę na urządzeniu':
-        'Run the command on the device',
+    'Wykonaj na urządzeniu (ponownie: zatrzymaj serię)':
+        'Run on the device (again: stop the series)',
+    'Odpowiedź urządzenia: komunikat i zwrócone wartości (można zaznaczyć i skopiować)':
+        'Device answer: message and returned values (can be selected and copied)',
+    '(brak zwróconych danych)':
+        '(no data returned)',
+    'śr. {a} · min {lo} · max {hi} · σ {sd}{u}':
+        'avg {a} · min {lo} · max {hi} · σ {sd}{u}',
     'Kiedy komenda zakończyła się':
         'When the command finished',
     'Komenda':
@@ -582,6 +594,10 @@ EN: dict[str, str] = {
         'Received',
     'Argumenty komendy: {a}':
         'Command arguments: {a}',
+    'Zatrzymaj bieżącą serię':
+        'Stop the current series',
+    '■ Zatrzymaj':
+        '■ Stop',
     'Zdarzenia MCU':
         'MCU events',
     'Test wybiórczy zakończony – prąd bazowy {b}':
@@ -662,12 +678,16 @@ EN: dict[str, str] = {
         'Saying hello to the MCU…',
     'Połączenie z MCU przerwane':
         'MCU connection lost',
-    'Diagnostyka w toku… 0/{n}':
-        'Diagnostics running… 0/{n}',
+    'zakończono':
+        'finished',
     'Eksport CSV':
         'Export CSV',
+    'pomiar bazowy':
+        'baseline measurement',
     'Pomiar bazowy ({s} s)…':
         'Baseline ({s} s)…',
+    'Test wybiórczy {t}':
+        'Selective test {t}',
     'Podsumowanie skopiowane do schowka':
         'Summary copied to the clipboard',
     '👋 Przywitaj':
@@ -738,6 +758,14 @@ EN: dict[str, str] = {
         'Service commands: device info, counters, restart',
     'Firmware nie zgłosił komend serwisowych (#DPS CMD … maint …).':
         'The firmware reported no service commands (#DPS CMD … maint …).',
+    '▶ Uruchom wszystkie diagnostyki':
+        '▶ Run all diagnostics',
+    'Wykonuje po kolei wszystkie komendy diagnostyczne (N razy lub w pętli) i podsumowuje wynik':
+        'Runs all diagnostic commands one after another (N times or in a loop) and sums up the result',
+    '▶ Sekwencja etapów':
+        '▶ Stage sequence',
+    'Wykonuje po kolei wszystkie etapy z wpisanymi parametrami (N razy lub w pętli)':
+        'Runs all stages one after another with the entered parameters (N times or in a loop)',
     'Wyczyść wyniki':
         'Clear results',
     '🧪 Demo – wirtualne MCU':
@@ -750,8 +778,10 @@ EN: dict[str, str] = {
         'No MCU',
     'Połącz się z MCU i przywitaj – firmware musi przesłać listę komend.':
         'Connect to the MCU and say hello – the firmware has to send its command list.',
-    'Diagnostyka w toku… {k}/{n}':
-        'Diagnostics running… {k}/{n}',
+    'zatrzymywanie…':
+        'stopping…',
+    'w toku':
+        'running',
     '≈ {h} h ({d} dni)':
         '≈ {h} h ({d} days)',
     'Średnio {i} · {life}':
@@ -766,16 +796,14 @@ EN: dict[str, str] = {
         'Switch the supply output on to power the circuit.',
     'Etap {s}: {k}/{n}':
         'Stage {s}: {k}/{n}',
+    'Przebieg zapisany: {p} – otwarty w Analizie':
+        'Run saved: {p} – opened in Analysis',
     'Podsumowanie zużycia – {d}':
         'Energy summary – {d}',
-    'Wykonuje po kolei wszystkie komendy diagnostyczne i podsumowuje wynik':
-        'Runs all diagnostic commands one after another and summarises the result',
     'Brak odpowiedzi na HELLO – czy firmware używa protokołu #DPS i prędkość się zgadza?':
         'No answer to HELLO – does the firmware use the #DPS protocol and does the baud rate match?',
-    'brak odpowiedzi':
-        'no answer',
-    '{ok} OK · {warn} WARN · {fail} FAIL':
-        '{ok} OK · {warn} WARN · {fail} FAIL',
+    'przebieg {r}/{n}':
+        'run {r}/{n}',
     'brak odpowiedzi w ciągu 20 s':
         'no answer within 20 s',
     '💤 Uśpienie':
@@ -790,10 +818,12 @@ EN: dict[str, str] = {
         'rest',
     'Etap {s}: brak odpowiedzi (MCU zrestartował się lub nie zna etapu)':
         'Stage {s}: no answer (the MCU restarted or does not know the stage)',
-    '▶ Uruchom wszystkie diagnostyki':
-        '▶ Run all diagnostics',
+    '{n}× w pętli':
+        '{n}× in a loop',
     'Wirtualne MCU wymaga zasilacza w trybie Demo.':
         'The virtual MCU needs the supply in Demo mode.',
+    '{ok} OK · {warn} WARN · {fail} FAIL':
+        '{ok} OK · {warn} WARN · {fail} FAIL',
     'DPS-150 mini':
         'DPS-150 mini',
     'Włącz / wyłącz wyjście':
@@ -1308,8 +1338,4 @@ EN: dict[str, str] = {
         'Instead of a single Li-ion cell',
     'Taśmy LED, wentylatory, przekaźniki 12 V':
         'LED strips, fans, 12 V relays',
-    'Odpowiedź urządzenia: komunikat i zwrócone wartości (można zaznaczyć i skopiować)':
-        'Device answer: message and returned values (can be selected and copied)',
-    '(brak zwróconych danych)':
-        '(no data returned)',
 }
