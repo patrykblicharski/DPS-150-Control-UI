@@ -33,6 +33,7 @@ class SimulatedPort:
         self.pulse_ohm = 2.0
         self.battery = None      # dps150.battery.BatteryState for "battery" mode
         self.battery_accel = 120.0
+        self.mcu_current = 0.0   # "mcu" mode: current drawn by a SimulatedMcu (A)
         self.is_open = True
         self._rx = bytearray()
         self._lock = threading.Lock()
@@ -136,6 +137,9 @@ class SimulatedPort:
             self._emit(fr.reg, fr.data)
 
     def _load_current(self, v: float) -> float:
+        if self.load_mode == "mcu":
+            # board with a regulator: constant-current-like load once the supply is high enough
+            return min(self.mcu_current, v / 5.0) if v > 2.6 else v / 200.0
         if self.load_mode == "battery" and self.battery is not None:
             b = self.battery
             return max(0.0, (v - b.ocv) / max(b.r_int, 0.005))

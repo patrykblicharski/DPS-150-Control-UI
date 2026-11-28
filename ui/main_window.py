@@ -24,6 +24,7 @@ from .i18n import LANGUAGES, language, tr
 from .mini import MiniWindow
 from .plot import LivePlot
 from .profiles import ProfilesCard
+from .mcu_tab import McuTab
 from .test_tabs import ProfilerTab, SmokeTestTab
 from .tools import IVCurveTab, SequencerTab
 from .widgets import (Card, Chip, FitScrollArea, FlowLayout, OutputButton, PresetButton, Readout, SetpointControl, add_row,
@@ -234,6 +235,8 @@ class MainWindow(QMainWindow):
         self.profiler = ProfilerTab(lambda: self.plot.buf.view)
         self.smoke = SmokeTestTab(get_dev)
         self.charger = ChargerTab(get_dev)
+        self.mcu = McuTab(get_dev, lambda: self.plot.buf.view, self.plot, lambda: self.sim,
+                          lambda: self.port_box.currentData() if self.dev.connected else None)
         pages = [
             (self.plot, tr("📈 Wykres"), tr("Wykres napięcia, prądu i mocy na żywo, znaczniki, nagrywanie CSV"), False),
             (self.analysis, tr("🔍 Analiza"), tr("Porównywanie nagrań i histogramy"), True),
@@ -243,10 +246,11 @@ class MainWindow(QMainWindow):
             (self.profiler, tr("📊 Profiler"), tr("Profil poboru prądu i szacowanie czasu pracy na baterii"), True),
             (self.smoke, tr("🔥 Smoke test"), tr("Bezpieczne pierwsze uruchomienie nowej płytki"), True),
             (self.charger, tr("⚡ Ładowarka"), tr("Ładowanie akumulatorów CC/CV"), True),
+            (self.mcu, tr("🧩 MCU"), tr("Zużycie energii etapów pracy mikrokontrolera (log przez UART)"), True),
             (self._build_settings_tab(), tr("🛡 Ustawienia"), tr("Zabezpieczenia, urządzenie, język, symulator"), True),
             (self._build_console_tab(), tr("⌨ Konsola"), tr("Podgląd surowych ramek protokołu"), True),
         ]
-        zones = ["chart", "analysis", "sequencer", "iv", "emulator", "profiler", "smoke", "charger", "settings", "console"]
+        zones = ["chart", "analysis", "sequencer", "iv", "emulator", "profiler", "smoke", "charger", "mcu", "settings", "console"]
         self._tab_hues = []
         for (w, title, tip, scroll_it), zone in zip(pages, zones):
             hue = T.ZONES[zone]
@@ -258,7 +262,7 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(lambda k: self.tabs.setStyleSheet(T.tabs_qss(self._tab_hues[k])))
         self.tabs.setStyleSheet(T.tabs_qss(self._tab_hues[0]))
         self._tool_splits = [self.analysis.split, self.seq.split, self.iv.split, self.emu.split,
-                             self.profiler.split, self.smoke.split, self.charger.split]
+                             self.profiler.split, self.smoke.split, self.charger.split, self.mcu.split]
         self.split.addWidget(self.tabs)
         self.split.setStretchFactor(0, 0)
         self.split.setStretchFactor(1, 1)
@@ -561,6 +565,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("port", port)
         self._connected_at = time.time()
         self.sim_box.setVisible(self.sim is not None)
+        self.mcu.refresh_ports()
         self._set_connected_ui(True)
         self.statusBar().showMessage(tr("Połączono z {p}", p=self.port_box.currentText()), 4000)
         QTimer.singleShot(2500, self._check_alive)
@@ -816,6 +821,7 @@ class MainWindow(QMainWindow):
         self.dev.send(P.frame_set_byte(P.METERING, 1 if self.metering_chk.isChecked() else 0))
 
     def closeEvent(self, e):
+        self.mcu.shutdown()
         AutomationTab.stop_all()
         self.plot.stop_recording()
         self.settings.setValue("geometry", self.saveGeometry())

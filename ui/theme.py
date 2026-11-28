@@ -23,6 +23,7 @@ C_STEEL = "#6f8fd8"   # manual control column
 C_VIOLET = "#a78bfa"  # sequencer, simulator
 C_ORANGE = "#ff8a4c"  # smoke test
 C_TEAL = "#2dd4bf"    # analysis
+C_FUCHSIA = "#e879f9" # MCU events
 
 ZONES = {
     "chart": ACCENT,
@@ -34,6 +35,7 @@ ZONES = {
     "smoke": C_ORANGE,
     "charger": C_V,
     "settings": C_STEEL,
+    "mcu": C_FUCHSIA,
     "console": MUTED,
 }
 

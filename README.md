@@ -39,6 +39,7 @@
 - **Live chart** with time windows, pause/zoom, crosshair readout, statistics, **markers**, real-time **CSV recording**, CSV/PNG export.
 - **Automation**: step sequencer with ramp/sine/square generator, **I-V curve tracer**, **battery emulator**, **power profiler with battery-life estimate**, **smoke test** for new boards and a **CC/CV battery charger**.
 - **Analysis** – overlay several recordings, time-weighted histograms and per-recording statistics.
+- **MCU events** – connect a microcontroller's UART: the firmware describes its own work stages and the app shows what each stage costs (time, current, charge, share), measures every stage against an idle baseline and estimates battery life.
 - **Device profiles**, memories M1–M6, protections (OVP/OCP/OPP/OTP/LVP), display brightness & beeper volume.
 - **Mini mode** – a small always-on-top readout window, plus a system-tray icon with notifications.
 - **Bilingual UI (English / Polski)** with an explanatory tooltip (ⓘ) on every setting.
@@ -97,6 +98,7 @@ Also included:
 - **Sequencer** – table of (U, I, time, output) steps with a generator for voltage/current ramps, sine and square waves; loops, JSON save/load.
 - **I-V curve** – CV or CC sweep with settling time, averaging, stop condition, overlaid runs, log scale and CSV export (U, I, R, P).
 - **Console** – decoded TX/RX frame log and a raw hex frame sender (checksum appended automatically).
+- **MCU events** – see [below](#mcu-events-energy-per-firmware-stage).
 - **Device profiles** – named sets of V, I, OVP and OCP (e.g. *ESP32 / 3.3 V*), applied with one click; a confirmation appears if a profile would raise the voltage while the output is on.
 
 <details>
@@ -136,6 +138,38 @@ python build_exe.py          # → dist\DPS150-Control.exe (single file, all dep
 The [CI / Build workflow](.github/workflows/build.yml) runs the tests on Windows and Linux, builds the executable,
 verifies it with `--selftest` and uploads it as an artifact. Pushing a tag such as `v1.0.0` additionally attaches
 the executable to a GitHub Release.
+
+## MCU events: energy per firmware stage
+
+<img src="docs/screenshots/10_mcu_events.png" alt="MCU events tab" width="900">
+
+Connect the microcontroller's UART through a USB-UART converter (TX/RX/GND only – the board stays powered by the
+DPS-150). The app says `#DPS HELLO`; the firmware answers with its name and a list of stages
+(`#DPS STAGE bme280 "BME280 read" "Temperature over I2C"`) and marks each stage with `#DPS BEGIN` / `#DPS END`.
+Every line is time-stamped on the PC clock shared with the supply's samples, so the tab can show:
+
+* a table of stages with **duration, mean current, charge per execution and share** of the total, plus sleep and
+  "outside stages" time,
+* a **selective test** – idle baseline first, then every stage in a loop for a few seconds – giving how much current
+  each stage adds above idle (good for short I²C reads that a single sample would miss),
+* a **battery calculator** driven by the editable *executions per hour* column,
+* coloured stage regions on the live chart, CSV export and a copyable summary.
+
+The protocol is documented in [docs/mcu_protocol.md](docs/mcu_protocol.md). The header-only Arduino library
+[`examples/esp32_mcu_events/dps150_link.h`](examples/esp32_mcu_events/dps150_link.h) adds it to any sketch:
+
+```cpp
+static const Dps150Stage STAGES[] = {
+  {"bme280", "BME280 read", "Temperature / humidity over I2C", readBme280},
+  {"wifi_tx", "Wi-Fi transmit", "Connect and send one packet", sendPacket},
+};
+Dps150Link dps(Serial2);
+dps.begin("Garden node", "1.3", STAGES, 2);
+dps.run("bme280");      // BEGIN, readBme280(), END
+dps.poll();             // serve HELLO / RUN / IDLE / CYCLE / SLEEP from the app
+```
+
+The demo mode includes a virtual sensor node, so the tab can be tried without hardware.
 
 ## Example firmware
 

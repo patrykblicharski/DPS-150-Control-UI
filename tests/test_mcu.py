@@ -1,0 +1,72 @@
+import time
+
+import numpy as np
+
+from dps150.device import DPS150
+from dps150.mcu import EventLog, McuLink, battery_estimate, command, parse_line, summarize
+from dps150.mcu_sim import SimulatedMcu
+from dps150.simulator import SimulatedPort
+
+
+def test_parse_and_command_roundtrip():
+    m = parse_line('#DPS STAGE bme280 "BME280 read" "Temperature over I2C"', 10.0)
+    assert m.kind == "STAGE" and m.args == ["bme280", "BME280 read", "Temperature over I2C"]
+    m = parse_line("#DPS END wifi n=12", 11.0)
+    assert m.kind == "END" and m.args == ["wifi"] and m.kv == {"n": "12"}
+    assert parse_line("plain log line", 0) is None
+    assert command("RUN", "cpu", 2000) == "#DPS RUN cpu 2000\n"
+    assert command("HI", "my node") == '#DPS HI "my node"\n'
+
+
+def test_summary_per_stage_and_battery():
+    # 20 s at 10 Hz: 100 mA during [2,4) and [12,14) ("tx"), 10 mA otherwise, sleep [5,10)
+    t = np.arange(0, 20, 0.1)
+    i = np.where(((t >= 2) & (t < 4)) | ((t >= 12) & (t < 14)), 0.100, 0.010)
+    log = EventLog()
+    for line, ts in (('#DPS STAGE tx "Transmit" "Radio"', 0), ("#DPS BEGIN tx", 2), ("#DPS END tx", 4),
+                     ("#DPS SLEEP 5000", 5), ("#DPS BOOT", 10), ("#DPS BEGIN tx", 12), ("#DPS END tx", 14)):
+        log.feed(parse_line(line, ts))
+    s = summarize(log, t, i)
+    tx = s.stages[0]
+    assert tx.name == "Transmit" and tx.count == 2
+    assert abs(tx.time_per_exec - 2.0) < 1e-9
+    assert abs(tx.mean_current - 0.100) < 0.006          # edges interpolate between 10 and 100 mA
+    assert abs(s.sleep.time_s - 5.0) < 1e-9 and abs(s.sleep.mean_current - 0.010) < 1e-6
+    # battery: 1 tx per hour (0.2 A·s), 10 mA sleep the rest of the hour
+    i_avg, life, _ = battery_estimate([(0.2, 2.0, 1.0)], 0.010, 0.0, 1000, 1.0)
+    assert abs(i_avg - (0.2 + 0.010 * 3598) / 3600) < 1e-12
+    assert abs(life - 1000 / (i_avg * 1000)) < 1e-9
+
+
+def test_simulated_mcu_handshake_and_run():
+    sim = SimulatedPort()
+    dev = DPS150()
+    dev.open(transport=sim)
+    lines = []
+    link = McuLink(on_line=lambda t, line, m: lines.append(m))
+    mcu = SimulatedMcu(sim)
+    try:
+        dev.set_voltage(5.0)
+        dev.set_current(0.5)
+        dev.set_output(True)
+        link.open(transport=mcu)
+        hi = None
+        for _ in range(40):                      # the app greets until the MCU answers
+            link.send("HELLO", "test")
+            time.sleep(0.25)
+            hi = next((m for m in lines if m and m.kind == "HI"), None)
+            if hi:
+                break
+        assert hi is not None
+        time.sleep(0.3)
+        assert len({m.args[0] for m in lines if m and m.kind == "STAGE"}) == 4   # repeated greetings may repeat the list
+        lines.clear()
+        link.send("RUN", "bme280", 600)
+        time.sleep(1.5)
+        end = next(m for m in lines if m and m.kind == "END")
+        assert end.args == ["bme280"] and int(end.kv["n"]) >= 4
+        assert dev.state["out_current"] > 0.02
+    finally:
+        link.close()
+        mcu.close()
+        dev.close()

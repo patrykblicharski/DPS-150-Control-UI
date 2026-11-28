@@ -62,6 +62,7 @@ class LivePlot(QWidget):
         self._rec_rows = 0
         self._pending_marker = ""
         self.markers: list[tuple[float, str, list]] = []
+        self.regions: list[list] = []
         self.extra = lambda: {}     # callable providing mode / set points for recording
         self._windows = windows()
 
@@ -225,7 +226,35 @@ class LivePlot(QWidget):
             for pl, it in items:
                 pl.removeItem(it)
         self.markers.clear()
+        self.clear_regions()
         self.refresh(force=True)
+
+    # ------------------------------------------------------------------ MCU stage regions
+    MAX_REGIONS = 400
+
+    def add_region(self, t0: float, t1: float, label: str, color: str):
+        """Shade [t0, t1] on every chart (an MCU stage) and label it on the voltage chart."""
+        c = pg.mkColor(color)
+        items = []
+        for pl in self.plots.values():
+            # no text labels: stages repeat every few seconds and labels would pile up;
+            # the colour matches the stage name in the MCU tab, the tooltip names it
+            reg = pg.LinearRegionItem((t0, t1), movable=False, brush=pg.mkBrush(c.red(), c.green(), c.blue(), 45),
+                                      pen=pg.mkPen(None))
+            reg.setZValue(-10)
+            reg.setToolTip(label)
+            pl.addItem(reg, ignoreBounds=True)
+            items.append((pl, reg))
+        self.regions.append(items)
+        while len(self.regions) > self.MAX_REGIONS:
+            for pl, it in self.regions.pop(0):
+                pl.removeItem(it)
+
+    def clear_regions(self):
+        for items in getattr(self, "regions", []):
+            for pl, it in items:
+                pl.removeItem(it)
+        self.regions = []
 
     # ------------------------------------------------------------------ markers
     def ask_marker(self):

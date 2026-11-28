@@ -442,6 +442,10 @@ EN: dict[str, str] = {
         '⚡ Charger',
     'Ładowanie akumulatorów CC/CV':
         'CC/CV battery charging',
+    '🧩 MCU':
+        '🧩 MCU',
+    'Zużycie energii etapów pracy mikrokontrolera (log przez UART)':
+        "Energy use of the microcontroller's work stages (log over UART)",
     '🛡 Ustawienia':
         '🛡 Settings',
     'Zabezpieczenia, urządzenie, język, symulator':
@@ -532,6 +536,162 @@ EN: dict[str, str] = {
         'full state',
     ' · tryb DEMO':
         ' · DEMO mode',
+    'Zdarzenia MCU':
+        'MCU events',
+    'Test wybiórczy zakończony – prąd bazowy {b}':
+        'Selective test finished – baseline current {b}',
+    'Podłącz UART mikrokontrolera (np. ESP32 przez konwerter USB-UART, tylko TX/RX/GND). Aplikacja się wita, a firmware sam przesyła listę swoich etapów z nazwami i opisami. Każdy etap zgłoszony znacznikami BEGIN/END jest liczony na podstawie pomiarów zasilacza: czas, prąd, ładunek i udział.':
+        "Connect the microcontroller's UART (e.g. ESP32 through a USB-UART converter, TX/RX/GND only). The app says hello and the firmware sends the list of its stages with names and descriptions. Every stage reported with BEGIN/END markers is measured from the supply's samples: time, current, charge and share.",
+    'Połączenie z MCU':
+        'MCU connection',
+    'Port MCU':
+        'MCU port',
+    'Port szeregowy konwertera USB-UART podłączonego do mikrokontrolera (inny niż port zasilacza). W trybie Demo dostępne jest wirtualne MCU.':
+        "Serial port of the USB-UART converter connected to the microcontroller (not the supply's port). In Demo mode a virtual MCU is available.",
+    'Prędkość':
+        'Baud rate',
+    'Prędkość UART ustawiona w firmware (Serial.begin).':
+        'UART speed set in the firmware (Serial.begin).',
+    'Połącz z MCU':
+        'Connect MCU',
+    'Wysyła HELLO – firmware odpowiada nazwą urządzenia i listą etapów, a potem czeka na komendy':
+        'Sends HELLO – the firmware answers with its device name and stage list, then waits for commands',
+    'Wysyła CYCLE – firmware wraca do zwykłego cyklu pracy (etapy + uśpienie). Statystyki liczą się z tego cyklu.':
+        'Sends CYCLE – the firmware returns to its normal duty cycle (stages + sleep). Statistics are computed from this cycle.',
+    'Nie połączono':
+        'Not connected',
+    'Test wybiórczy':
+        'Selective test',
+    'Pomiar bazowy':
+        'Baseline',
+    'Jak długo mierzyć prąd w spoczynku (komenda IDLE), zanim zostaną uruchomione etapy. To poziom odniesienia dla Δ.':
+        'How long to measure the idle current (IDLE command) before the stages run. This is the reference for Δ.',
+    'Czas na etap':
+        'Time per stage',
+    'Każdy etap jest wykonywany w pętli przez ten czas (komenda RUN). Krótkie operacje (np. odczyt I2C) potrzebują ≥ 2 s, by zasilacz zmierzył stały przyrost prądu.':
+        'Each stage is run in a loop for this long (RUN command). Short operations (e.g. an I2C read) need ≥ 2 s for the supply to measure a steady current increase.',
+    'Kalkulator baterii':
+        'Battery calculator',
+    'Pojemność baterii zasilającej układ.':
+        'Capacity of the battery powering the circuit.',
+    'Użyteczna część':
+        'Usable fraction',
+    'Jaka część pojemności jest realnie dostępna. Typowo 70–85 %.':
+        'How much of the capacity is really available. Typically 70–85 %.',
+    'Prąd uśpienia':
+        'Sleep current',
+    'Prąd w czasie, w którym nie trwa żaden etap. „zmierzony” – z okresów SLEEP zgłoszonych przez firmware. Wpisz wartość, jeśli jest rzędu µA (poniżej rozdzielczości zasilacza).':
+        "Current while no stage is running. “measured” – from the SLEEP periods reported by the firmware. Enter a value if it is in the µA range (below the supply's resolution).",
+    'Kolumnę „Na godzinę” w tabeli możesz edytować – ile razy na godzinę wykonuje się dany etap.':
+        'You can edit the “Per hour” column in the table – how many times per hour each stage runs.',
+    'Średni prąd całego układu według harmonogramu z kolumny „Na godzinę” i szacowany czas pracy na baterii':
+        'Average current of the whole circuit for the schedule in the “Per hour” column and the estimated battery life',
+    'Zaczyna nową sesję pomiarową od teraz':
+        'Starts a new measurement session from now',
+    'Zaznacza etapy kolorowymi obszarami na wykresie na żywo':
+        'Marks the stages as coloured areas on the live chart',
+    'Kopiuje tabelę i wynik baterii do schowka':
+        'Copies the table and the battery result to the clipboard',
+    'Zapisz tabelę etapów i listę zdarzeń z czasami':
+        'Save the stage table and the list of events with timestamps',
+    'Log z mikrokontrolera z czasem odbioru. Linie protokołu #DPS są wyróżnione.':
+        'Log from the microcontroller with the time of reception. #DPS protocol lines are highlighted.',
+    'Witam się z MCU…':
+        'Saying hello to the MCU…',
+    'Połączenie z MCU przerwane':
+        'MCU connection lost',
+    'Pomiar bazowy ({s} s)…':
+        'Baseline ({s} s)…',
+    'Podsumowanie skopiowane do schowka':
+        'Summary copied to the clipboard',
+    'Eksport CSV':
+        'Export CSV',
+    '👋 Przywitaj':
+        '👋 Say hello',
+    '↻ Tryb normalny':
+        '↻ Normal mode',
+    '▶ Test wybiórczy':
+        '▶ Selective test',
+    'Pomiar bazowy, a potem każdy etap osobno: ile prądu dokłada ponad spoczynek i ile ładunku zużywa jedno wykonanie':
+        'Baseline first, then every stage on its own: how much current it adds above idle and how much charge one execution uses',
+    'zmierzony':
+        'measured',
+    'Etap':
+        'Stage',
+    'Nazwa i opis etapu przesłane przez firmware':
+        'Stage name and description sent by the firmware',
+    'Wyst.':
+        'Count',
+    'Liczba wykonań w sesji':
+        'Number of executions in the session',
+    'Średni czas jednego wykonania':
+        'Average duration of one execution',
+    'Prąd śr.':
+        'Mean current',
+    'Średni prąd całego układu w czasie etapu. ⚠ – etap krótszy niż ~250 ms, wynik przybliżony (zasilacz mierzy ~11 razy na sekundę)':
+        'Mean current of the whole circuit during the stage. ⚠ – stage shorter than ~250 ms, approximate result (the supply measures ~11 times per second)',
+    'Ładunek':
+        'Charge',
+    'Ładunek zużyty przez jedno wykonanie etapu (cały układ)':
+        'Charge used by one execution of the stage (whole circuit)',
+    'Δ vs baza':
+        'Δ vs baseline',
+    'O ile etap podnosi prąd ponad spoczynek – z testu wybiórczego':
+        'How much the stage raises the current above idle – from the selective test',
+    'Udział':
+        'Share',
+    'Jaka część całego ładunku w sesji przypada na ten etap':
+        "Which part of the whole session's charge falls on this stage",
+    'Na godzinę':
+        'Per hour',
+    'Ile razy na godzinę wykonuje się etap – zmierzone, możesz wpisać własną wartość do kalkulatora baterii':
+        'How many times per hour the stage runs – measured; enter your own value for the battery calculator',
+    'Wyzeruj statystyki':
+        'Reset statistics',
+    'Etapy na wykresie':
+        'Stages on chart',
+    'Kopiuj podsumowanie':
+        'Copy summary',
+    '🧪 Demo – wirtualne MCU':
+        '🧪 Demo – virtual MCU',
+    'Rozłącz MCU':
+        'Disconnect MCU',
+    'Połączono: {d} · firmware {f}':
+        'Connected: {d} · firmware {f}',
+    '≈ {h} h ({d} dni)':
+        '≈ {h} h ({d} days)',
+    'Średnio {i} · {life}':
+        'Average {i} · {life}',
+    'Sesja {s} · {n} wykonań etapów · średni prąd zmierzony {i}':
+        'Session {s} · {n} stage executions · measured mean current {i}',
+    'Brak MCU':
+        'No MCU',
+    'Połącz się z MCU i przywitaj – firmware musi przesłać listę etapów.':
+        'Connect to the MCU and say hello – the firmware has to send its stage list.',
+    'Wyjście wyłączone':
+        'Output is off',
+    'Włącz wyjście zasilacza, aby zasilić układ.':
+        'Switch the supply output on to power the circuit.',
+    'Etap {s}: {k}/{n}':
+        'Stage {s}: {k}/{n}',
+    'Podsumowanie zużycia – {d}':
+        'Energy summary – {d}',
+    'Brak odpowiedzi na HELLO – czy firmware używa protokołu #DPS i prędkość się zgadza?':
+        'No answer to HELLO – does the firmware use the #DPS protocol and does the baud rate match?',
+    '💤 Uśpienie':
+        '💤 Sleep',
+    'Okresy SLEEP zgłoszone przez firmware':
+        'SLEEP periods reported by the firmware',
+    '⋯ Poza etapami':
+        '⋯ Outside stages',
+    'Start, oczekiwanie i wszystko, czego firmware nie oznaczył':
+        'Boot, waiting and everything the firmware did not mark',
+    'reszta':
+        'rest',
+    'Etap {s}: brak odpowiedzi (MCU zrestartował się lub nie zna etapu)':
+        'Stage {s}: no answer (the MCU restarted or does not know the stage)',
+    'Wirtualne MCU wymaga zasilacza w trybie Demo.':
+        'The virtual MCU needs the supply in Demo mode.',
     'DPS-150 mini':
         'DPS-150 mini',
     'Włącz / wyłącz wyjście':
@@ -576,8 +736,6 @@ EN: dict[str, str] = {
         '📍 Marker',
     '● Nagrywaj':
         '● Record',
-    'Eksport CSV':
-        'Export CSV',
     'min':
         'min',
     'max':
@@ -658,12 +816,8 @@ EN: dict[str, str] = {
         'Battery',
     'Nominalna pojemność baterii zasilającej urządzenie.':
         'Nominal capacity of the battery powering the device.',
-    'Użyteczna część':
-        'Usable fraction',
     'Jaka część pojemności jest realnie dostępna (napięcie odcięcia, temperatura, starzenie). Typowo 70–85 %.':
         'How much of the capacity is really available (cut-off voltage, temperature, ageing). Typically 70–85 %.',
-    'Prąd uśpienia':
-        'Sleep current',
     'Zastępuje zmierzony prąd fazy spoczynkowej. Podaj wartość z karty katalogowej lub z miernika µA – zasilacz nie zmierzy tak małych prądów.':
         'Replaces the measured idle-phase current. Use the datasheet value or a µA meter reading – the supply cannot measure such small currents.',
     'Kopiuje wyniki do schowka jako tekst':
@@ -726,6 +880,8 @@ EN: dict[str, str] = {
         'Expected current to',
     'Górna granica poprawnego poboru (— = nie sprawdzaj).':
         'Upper limit of correct consumption (— = do not check).',
+    'Po zaliczonym teście wyjście zostanie na chwilę wyłączone i włączone ponownie. Mikrokontrolery (np. ESP32) często nie startują przy powolnym narastaniu napięcia w czasie testu i zostają w resecie – szybkie włączenie zapewnia poprawny start.':
+        'After a passed test the output is briefly switched off and on again. Microcontrollers (e.g. ESP32) often fail to start during the slow voltage ramp of the test and stay in reset – a fast power-up ensures a proper start.',
     'Test nie był jeszcze uruchamiany':
         'The test has not been run yet',
     'Test w toku…':
@@ -750,8 +906,6 @@ EN: dict[str, str] = {
         'From chart',
     'Automatyczny próg':
         'Automatic threshold',
-    'zmierzony':
-        'measured',
     'Kopiuj raport':
         'Copy report',
     'próg':
@@ -762,6 +916,8 @@ EN: dict[str, str] = {
         'Recording… {n} samples',
     'Wykres jest pusty':
         'The chart is empty',
+    'Nie wykryto faz pracy i uśpienia – pobór jest stały (różnice to szum pomiaru).':
+        'No active/sleep phases detected – the draw is constant (the differences are measurement noise).',
     '≈ {h} h  ({d} dni)':
         '≈ {h} h  ({d} days)',
     'wył.':
@@ -770,6 +926,8 @@ EN: dict[str, str] = {
         '—',
     'Zostaw wyjście włączone po pozytywnym wyniku':
         'Keep the output on after a passed test',
+    'Szybki restart zasilania po teście':
+        'Fast power cycle after the test',
     '▶ Start testu':
         '▶ Start test',
     'Ustawia 0 V, włącza wyjście i powoli podnosi napięcie':
@@ -820,6 +978,8 @@ EN: dict[str, str] = {
         'Average current {i} mA below the expected {m} mA',
     'Średni prąd {i} mA powyżej oczekiwanego {m} mA':
         'Average current {i} mA above the expected {m} mA',
+    'Szybki restart zasilania (wyłączenie na {t} s)':
+        'Fast power cycle (off for {t} s)',
     'ZALICZONY':
         'PASSED',
     'NIEZALICZONY':
@@ -1046,12 +1206,4 @@ EN: dict[str, str] = {
         'Instead of a single Li-ion cell',
     'Taśmy LED, wentylatory, przekaźniki 12 V':
         'LED strips, fans, 12 V relays',
-    'Nie wykryto faz pracy i uśpienia – pobór jest stały (różnice to szum pomiaru).':
-        'No active/sleep phases detected – the draw is constant (the differences are measurement noise).',
-    'Szybki restart zasilania po teście':
-        'Fast power cycle after the test',
-    'Po zaliczonym teście wyjście zostanie na chwilę wyłączone i włączone ponownie. Mikrokontrolery (np. ESP32) często nie startują przy powolnym narastaniu napięcia w czasie testu i zostają w resecie – szybkie włączenie zapewnia poprawny start.':
-        'After a passed test the output is briefly switched off and on again. Microcontrollers (e.g. ESP32) often fail to start during the slow voltage ramp of the test and stay in reset – a fast power-up ensures a proper start.',
-    'Szybki restart zasilania (wyłączenie na {t} s)':
-        'Fast power cycle (off for {t} s)',
 }

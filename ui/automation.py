@@ -97,6 +97,8 @@ class AutomationTab(QWidget):
         self.stop_btn.setObjectName("danger")
         self.stop_btn.setEnabled(False)
         with_tip(self.stop_btn, tr("Przerywa zadanie (Esc dodatkowo od razu wyłącza wyjście)."))
+        for b in (self.start_btn, self.stop_btn):
+            b.setMinimumHeight(32)          # keep them readable when the page is squeezed
         row.addWidget(self.start_btn)
         row.addWidget(self.stop_btn)
         lay.addLayout(row)
