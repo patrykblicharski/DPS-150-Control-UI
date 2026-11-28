@@ -1,24 +1,38 @@
-// dps150_link.h – instrument MCU firmware for the "MCU events" tab of DPS-150 Control.
+// dps150_link.h – instrument MCU firmware for the "MCU" tab of DPS-150 Control.
 //
-// Header-only, Arduino. The firmware describes its own work stages, so the PC
-// application needs no configuration:
+// Header-only, Arduino. The firmware describes itself, so the PC application
+// needs no configuration (protocol: docs/mcu_protocol.md):
 //
-//   PC  -> MCU   #DPS HELLO <app-version>     greeting (switches to command mode)
-//                #DPS RUN <stage> <ms>         run a stage repeatedly for <ms>
+//   PC  -> MCU   #DPS HELLO <app-version>        greeting (switches to command mode)
+//                #DPS EXEC <id> [args…]           run a command or a stage once
+//                #DPS RUN <stage> <ms> [args…]    run a stage repeatedly for <ms>
 //                #DPS IDLE | #DPS CYCLE | #DPS SLEEP <ms>
 //   MCU -> PC    #DPS HI "<device>" fw=<ver> stages=<n>
-//                #DPS STAGE <id> "<name>" "<description>"
-//                #DPS BEGIN <id> / #DPS END <id> n=<count>
+//                #DPS STAGE <id> "<name>" "<description>" args="<hint>"
+//                #DPS CMD <id> diag|data|maint "<name>" "<description>" args="<hint>"
+//                #DPS BEGIN <id> / #DPS DATA <id> <key> <value> [<unit>]
+//                #DPS END <id> n=<count> status=ok|warn|fail msg="<text>"
 //                #DPS SLEEP <ms> / #DPS BOOT reason=<n> / #DPS OK <cmd> / #DPS ERR "<text>"
 //
 // Usage:
+//   void readBme280(const char *args) {           // args: "" in the duty cycle, user text on EXEC
+//     dps.data("temp", bme.readTemperature(), "°C");
+//   }
+//   Dps150Status probeI2c(const char *args) {      // a diagnostic returns ok / warn / fail
+//     int n = scanBus();
+//     dps.data("devices", n);
+//     return n ? Dps150Status::Ok : dps.fail("no devices");
+//   }
 //   static const Dps150Stage STAGES[] = {
-//     {"bme280", "BME280 read", "Temperature/humidity over I2C", readBme280},
+//     {"bme280", "BME280 read", "Temperature over I2C", "oversampling", readBme280},
 //   };
-//   Dps150Link dps(Serial2);          // (avoid the name "link" – it clashes with POSIX link())
-//   dps.begin("My node", "1.0", STAGES, 1);
-//   dps.run("bme280");              // BEGIN, call readBme280(), END
-//   dps.poll();                     // handle commands from the PC (call often)
+//   static const Dps150Command CMDS[] = {
+//     {"i2c_probe", "diag", "I2C probe", "Scan the bus", "", probeI2c},
+//   };
+//   Dps150Link dps(Serial2);                       // (not "link" – that clashes with POSIX link())
+//   dps.begin("My node", "1.0", STAGES, 1, CMDS, 1);
+//   dps.run("bme280");                             // in the duty cycle: BEGIN, readBme280(""), END
+//   dps.poll();                                    // serve the app's commands (call often)
 //
 // Lines that do not start with "#DPS" are ignored by the app's parser but shown in its log,
 // so ordinary debug prints can share the same UART.
@@ -30,43 +44,79 @@
 #include "esp_sleep.h"
 #endif
 
+enum class Dps150Status { Ok, Warn, Fail };
+
 struct Dps150Stage {
   const char *id;          // short identifier, no spaces
   const char *name;        // human readable name
   const char *desc;        // what the stage does
-  void (*fn)();            // the work itself
+  const char *args;        // parameters accepted on demand ("" = none), e.g. "ms"
+  void (*fn)(const char *args);
+};
+
+struct Dps150Command {
+  const char *id;
+  const char *group;       // "diag" – component test, "data" – measurement, "maint" – service
+  const char *name;
+  const char *desc;
+  const char *args;        // argument hint shown in the app ("" = none)
+  Dps150Status (*fn)(const char *args);
 };
 
 class Dps150Link {
  public:
   explicit Dps150Link(Stream &io) : io_(io) {}
 
-  void begin(const char *device, const char *fw, const Dps150Stage *stages, size_t count) {
+  void begin(const char *device, const char *fw, const Dps150Stage *stages, size_t stageCount,
+             const Dps150Command *cmds = nullptr, size_t cmdCount = 0) {
     device_ = device;
     fw_ = fw;
     stages_ = stages;
-    count_ = count;
+    stageCount_ = stageCount;
+    cmds_ = cmds;
+    cmdCount_ = cmdCount;
   }
 
   // ---- reporting -----------------------------------------------------------
   void boot(int reason) { io_.printf("#DPS BOOT reason=%d\n", reason); }
 
   void hello() {
-    io_.printf("#DPS HI \"%s\" fw=%s stages=%u\n", device_, fw_, (unsigned)count_);
-    for (size_t k = 0; k < count_; k++)
-      io_.printf("#DPS STAGE %s \"%s\" \"%s\"\n", stages_[k].id, stages_[k].name, stages_[k].desc);
+    io_.printf("#DPS HI \"%s\" fw=%s stages=%u\n", device_, fw_, (unsigned)stageCount_);
+    for (size_t k = 0; k < stageCount_; k++)
+      io_.printf("#DPS STAGE %s \"%s\" \"%s\" args=\"%s\"\n", stages_[k].id, stages_[k].name, stages_[k].desc,
+                 stages_[k].args ? stages_[k].args : "");
+    for (size_t k = 0; k < cmdCount_; k++)
+      io_.printf("#DPS CMD %s %s \"%s\" \"%s\" args=\"%s\"\n", cmds_[k].id, cmds_[k].group, cmds_[k].name,
+                 cmds_[k].desc, cmds_[k].args ? cmds_[k].args : "");
   }
 
-  void beginStage(const char *id) { io_.printf("#DPS BEGIN %s\n", id); }
-  void endStage(const char *id, uint32_t n = 1) { io_.printf("#DPS END %s n=%lu\n", id, (unsigned long)n); }
+  // values returned by the current stage / command (call inside its function)
+  void data(const char *key, double value, const char *unit = "") {
+    io_.printf("#DPS DATA %s %s %.6g %s\n", current_, key, value, unit);
+  }
+  void data(const char *key, long value, const char *unit = "") {
+    io_.printf("#DPS DATA %s %s %ld %s\n", current_, key, value, unit);
+  }
+  void data(const char *key, int value, const char *unit = "") { data(key, (long)value, unit); }
+  void data(const char *key, unsigned long value, const char *unit = "") {
+    io_.printf("#DPS DATA %s %s %lu %s\n", current_, key, value, unit);
+  }
+  void data(const char *key, unsigned int value, const char *unit = "") { data(key, (unsigned long)value, unit); }
+  void data(const char *key, float value, const char *unit = "") { data(key, (double)value, unit); }
+  void data(const char *key, const char *text) { io_.printf("#DPS DATA %s %s \"%s\"\n", current_, key, text); }
 
-  // run one stage once, wrapped in BEGIN/END
-  bool run(const char *id) {
-    const Dps150Stage *s = find(id);
+  // message for the END line; return the status, e.g.  return dps.fail("sensor not found");
+  Dps150Status ok(const char *msg = "") { setMsg(msg); return Dps150Status::Ok; }
+  Dps150Status warn(const char *msg) { setMsg(msg); return Dps150Status::Warn; }
+  Dps150Status fail(const char *msg) { setMsg(msg); return Dps150Status::Fail; }
+
+  // run one stage once in the duty cycle, wrapped in BEGIN/END
+  bool run(const char *id, const char *args = "") {
+    const Dps150Stage *s = findStage(id);
     if (!s) return false;
-    beginStage(id);
-    s->fn();
-    endStage(id);
+    begin_(s->id);
+    s->fn(args);
+    end_(s->id, 1, Dps150Status::Ok);
     return true;
   }
 
@@ -102,39 +152,82 @@ class Dps150Link {
   const char *device_ = "MCU";
   const char *fw_ = "?";
   const Dps150Stage *stages_ = nullptr;
-  size_t count_ = 0;
-  char line_[96];
+  size_t stageCount_ = 0;
+  const Dps150Command *cmds_ = nullptr;
+  size_t cmdCount_ = 0;
+  char line_[128];
   size_t len_ = 0;
   bool commandMode_ = false;
+  const char *current_ = "";
+  char msg_[96] = "";
 
-  const Dps150Stage *find(const char *id) const {
-    for (size_t k = 0; k < count_; k++)
+  const Dps150Stage *findStage(const char *id) const {
+    for (size_t k = 0; k < stageCount_; k++)
       if (strcmp(stages_[k].id, id) == 0) return &stages_[k];
     return nullptr;
+  }
+  const Dps150Command *findCmd(const char *id) const {
+    for (size_t k = 0; k < cmdCount_; k++)
+      if (strcmp(cmds_[k].id, id) == 0) return &cmds_[k];
+    return nullptr;
+  }
+
+  void setMsg(const char *msg) {
+    strncpy(msg_, msg ? msg : "", sizeof(msg_) - 1);
+    msg_[sizeof(msg_) - 1] = 0;
+    for (char *p = msg_; *p; p++)
+      if (*p == '"') *p = '\'';        // keep the quoted field intact
+  }
+
+  void begin_(const char *id) {
+    current_ = id;
+    msg_[0] = 0;
+    io_.printf("#DPS BEGIN %s\n", id);
+  }
+
+  void end_(const char *id, uint32_t n, Dps150Status st) {
+    static const char *names[] = {"ok", "warn", "fail"};
+    io_.printf("#DPS END %s n=%lu status=%s msg=\"%s\"\n", id, (unsigned long)n, names[(int)st], msg_);
+    current_ = "";
   }
 
   bool handle(char *line) {
     if (strncmp(line, "#DPS ", 5) != 0) return false;
     char *cmd = strtok(line + 5, " ");
     char *a1 = strtok(nullptr, " ");
-    char *a2 = strtok(nullptr, " ");
+    char *rest = strtok(nullptr, "");          // everything after the first argument
     if (!cmd) return false;
     if (!strcmp(cmd, "HELLO")) {
       commandMode_ = true;
       hello();
+    } else if (!strcmp(cmd, "EXEC") && a1) {
+      const char *args = rest ? rest : "";
+      if (const Dps150Command *c = findCmd(a1)) {
+        begin_(c->id);
+        Dps150Status st = c->fn(args);
+        end_(c->id, 1, st);
+      } else if (const Dps150Stage *s = findStage(a1)) {
+        begin_(s->id);
+        s->fn(args);
+        end_(s->id, 1, Dps150Status::Ok);
+      } else {
+        io_.printf("#DPS ERR \"unknown command %s\"\n", a1);
+      }
     } else if (!strcmp(cmd, "RUN") && a1) {
-      const Dps150Stage *s = find(a1);
+      const Dps150Stage *s = findStage(a1);
       if (!s) {
         io_.printf("#DPS ERR \"unknown stage %s\"\n", a1);
         return true;
       }
-      uint32_t ms = a2 ? strtoul(a2, nullptr, 10) : 0, n = 0, t0 = millis();
-      beginStage(s->id);
+      char *ms_s = rest ? strtok(rest, " ") : nullptr;
+      char *args = ms_s ? strtok(nullptr, "") : nullptr;
+      uint32_t ms = ms_s ? strtoul(ms_s, nullptr, 10) : 0, n = 0, t0 = millis();
+      begin_(s->id);
       do {
-        s->fn();
+        s->fn(args ? args : "");
         n++;
       } while (millis() - t0 < ms);
-      endStage(s->id, n);
+      end_(s->id, n, Dps150Status::Ok);
     } else if (!strcmp(cmd, "IDLE")) {
       io_.println("#DPS OK IDLE");
     } else if (!strcmp(cmd, "CYCLE")) {

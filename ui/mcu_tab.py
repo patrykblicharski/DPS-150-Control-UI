@@ -1,8 +1,9 @@
-"""MCU events tab: per-stage power accounting of an instrumented microcontroller.
+"""MCU tab: diagnostics, measurements, service commands and per-stage energy of a microcontroller.
 
-The firmware describes its stages itself (#DPS STAGE …), so this tab needs no
+The firmware describes itself (#DPS STAGE / #DPS CMD …), so this tab needs no
 configuration: connect the MCU's UART, greet it, and every stage it reports is
-measured against the DPS-150 samples. See docs/mcu_protocol.md.
+measured against the DPS-150 samples, while its commands appear grouped as
+diagnostics, measurements and service. See docs/mcu_protocol.md.
 """
 from __future__ import annotations
 
@@ -15,15 +16,16 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-                               QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QSplitter,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from dps150.device import list_ports
-from dps150.mcu import EventLog, McuLink, battery_estimate, charge, summarize
+from dps150.mcu import EventLog, Execution, Interval, McuLink, battery_estimate, charge, summarize
 
 from . import theme as T
 from .automation import AutomationTab
 from .i18n import tr
+from .mcu_panels import CommandPanel, DataView, ResultsTable, fmt_value
 from .widgets import add_row, dspin, ispin, mono_font, with_tip
 
 DEMO_MCU = "__demo_mcu__"
@@ -67,6 +69,9 @@ class McuTab(AutomationTab):
         self._hello_tries = 0
         self._filling = False
         self._sim_mcu = None
+        self._diag_queue: list[str] = []
+        self._diag_results: list = []
+        self._pending: dict[str, float] = {}     # command id -> time sent (timeout watch)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 12, 12, 12)
@@ -147,10 +152,11 @@ class McuTab(AutomationTab):
         sl.addStretch()
         split.addWidget(side)
 
-        # ---------------------------------------------------------------- results
+        # ---------------------------------------------------------------- results (sub-tabs)
+        self.sub = QTabWidget()
         right = QWidget()
         rl = QVBoxLayout(right)
-        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setContentsMargins(8, 8, 8, 8)
         self.result_lbl = QLabel("—")
         self.result_lbl.setFont(mono_font(18))
         self.result_lbl.setAlignment(Qt.AlignCenter)
@@ -195,13 +201,75 @@ class McuTab(AutomationTab):
         tb.addWidget(self.copy_btn)
         tb.addWidget(self.export_btn)
         rl.addLayout(tb)
+        self.sub.addTab(right, tr("⚡ Energia"))
+        self.sub.setTabToolTip(0, tr("Etapy cyklu pracy: czas, prąd, ładunek, udział i kalkulator baterii"))
+
+        # diagnostics / measurements / service: commands announced by the firmware
+        self.panels = {}
+        specs = [("stage", tr("▶ Etapy"), tr("Uruchamianie pojedynczych etapów cyklu na żądanie, z parametrami"),
+                  tr("Firmware nie zgłosił etapów (#DPS STAGE …).")),
+                 ("diag", tr("🩺 Diagnostyka"), tr("Testy podzespołów zgłoszone przez firmware (status OK / WARN / FAIL)"),
+                  tr("Firmware nie zgłosił komend diagnostycznych (#DPS CMD … diag …).")),
+                 ("data", tr("📏 Pomiary"), tr("Komendy zbierające dane i pomiary z układu"),
+                  tr("Firmware nie zgłosił komend pomiarowych (#DPS CMD … data …).")),
+                 ("maint", tr("🔧 Serwis"), tr("Komendy serwisowe: informacje o urządzeniu, liczniki, restart"),
+                  tr("Firmware nie zgłosił komend serwisowych (#DPS CMD … maint …)."))]
+        for group, title, tip, empty in specs:
+            page = QWidget()
+            pl2 = QVBoxLayout(page)
+            pl2.setContentsMargins(8, 8, 8, 8)
+            if group == "diag":
+                bar = QHBoxLayout()
+                self.diag_all_btn = with_tip(QPushButton(tr("▶ Uruchom wszystkie diagnostyki")),
+                                             tr("Wykonuje po kolei wszystkie komendy diagnostyczne i podsumowuje wynik"))
+                self.diag_all_btn.setObjectName("primary")
+                self.diag_summary = QLabel("")
+                self.diag_summary.setFont(mono_font(11))
+                bar.addWidget(self.diag_all_btn)
+                bar.addWidget(self.diag_summary, 1)
+                pl2.addLayout(bar)
+            panel = CommandPanel(group, empty)
+            panel.run_requested.connect(self.exec_command)
+            self.panels[group] = panel
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(panel)
+            pl2.addWidget(scroll, 2 if group == "data" else 1)
+            if group == "data":
+                self.data_view = DataView()
+                pl2.addWidget(self.data_view, 3)
+            k = self.sub.addTab(page, title)
+            self.sub.setTabToolTip(k, tip)
+
+        res = QWidget()
+        rsl = QVBoxLayout(res)
+        rsl.setContentsMargins(8, 8, 8, 8)
+        self.results = ResultsTable()
+        rsl.addWidget(self.results, 1)
+        rb = QHBoxLayout()
+        clr = with_tip(QPushButton(tr("Wyczyść wyniki")), tr("Usuwa historię wyników i zebrane dane"))
+        exp = with_tip(QPushButton(tr("Eksport CSV")), tr("Zapisz historię wyników razem z danymi"))
+        clr.clicked.connect(self.clear_results)
+        exp.clicked.connect(self.export_results)
+        rb.addStretch()
+        rb.addWidget(clr)
+        rb.addWidget(exp)
+        rsl.addLayout(rb)
+        k = self.sub.addTab(res, tr("📋 Wyniki"))
+        self.sub.setTabToolTip(k, tr("Historia wykonanych komend i etapów: status, czas, koszt energii, dane"))
+
+        logp = QWidget()
+        ll = QVBoxLayout(logp)
+        ll.setContentsMargins(8, 8, 8, 8)
         self.console = QPlainTextEdit()
         self.console.setReadOnly(True)
-        self.console.setMaximumBlockCount(2000)
-        self.console.setMaximumHeight(150)
+        self.console.setMaximumBlockCount(4000)
         with_tip(self.console, tr("Log z mikrokontrolera z czasem odbioru. Linie protokołu #DPS są wyróżnione."))
-        rl.addWidget(self.console, 1)
-        split.addWidget(right)
+        ll.addWidget(self.console)
+        k = self.sub.addTab(logp, tr("⌨ Log"))
+        self.sub.setTabToolTip(k, tr("Surowy log z UART mikrokontrolera"))
+
+        split.addWidget(self.sub)
         split.setSizes([320, 900])
         split.setStretchFactor(1, 1)
 
@@ -218,8 +286,9 @@ class McuTab(AutomationTab):
         self.line_rx.connect(self._on_line)
         self.link_error.connect(self._on_link_error)
         self.selective_row.connect(self._on_selective)
+        self.diag_all_btn.clicked.connect(self.run_all_diagnostics)
         self._hello_timer = QTimer(self, interval=1000, timeout=self._hello_tick)
-        self._stats_timer = QTimer(self, interval=1000, timeout=self.refresh_stats)
+        self._stats_timer = QTimer(self, interval=1000, timeout=self._tick)
         self._stats_timer.start()
         self.refresh_ports()
         self._set_link_ui(False)
@@ -278,8 +347,10 @@ class McuTab(AutomationTab):
         self.conn_btn.setObjectName("danger" if on else "primary")
         self.conn_btn.style().unpolish(self.conn_btn)
         self.conn_btn.style().polish(self.conn_btn)
-        for w in (self.hello_btn, self.cycle_btn):
+        for w in (self.hello_btn, self.cycle_btn, self.diag_all_btn):
             w.setEnabled(on)
+        for p in self.panels.values():
+            p.set_enabled(on)
         self.port.setEnabled(not on)
         self.baud.setEnabled(not on)
         if not on:
@@ -323,15 +394,109 @@ class McuTab(AutomationTab):
         # the selective test's RUN loops must not distort the duty-cycle statistics
         if msg.kind in ("BEGIN", "END") and self.running:
             return
-        iv = self.log.feed(msg)
+        res = self.log.feed(msg)
         if msg.kind == "HI":
             self._hello_timer.stop()
             self.dev_lbl.setText(tr("Połączono: {d} · firmware {f}", d=self.log.device, f=self.log.fw or "?"))
         elif msg.kind == "STAGE":
+            self.panels["stage"].set_commands(self.log.stages.values())
             self.refresh_stats()
-        if iv and self.show_regions.isChecked():
-            st = self.log.stages.get(iv.stage)
-            self.plot.add_region(iv.t0, iv.t1, st.name if st else iv.stage, self._color(iv.stage))
+        elif msg.kind == "CMD":
+            for p in self.panels.values():
+                p.set_commands(self.log.commands.values())
+        elif msg.kind == "DATA":
+            self.data_view.update(self.log.data, self.log.name_of)
+        elif msg.kind == "ERR" and self._diag_queue:
+            self._next_diag()
+        if isinstance(res, Interval) and self.show_regions.isChecked():
+            self.plot.add_region(res.t0, res.t1, self.log.name_of(res.stage), self._color(res.stage))
+        elif isinstance(res, Execution):
+            self._on_execution(res)
+
+    # ---------------------------------------------------------------- commands
+    def exec_command(self, cid: str, args: str = ""):
+        if not self.link.connected or not self.log.device:
+            QMessageBox.information(self, tr("Brak MCU"), tr("Połącz się z MCU i przywitaj – firmware musi przesłać listę komend."))
+            return
+        self.log.note_exec(cid, args)
+        self._pending[cid] = time.time()
+        obj = self.log.commands.get(cid) or self.log.stages.get(cid)
+        if obj:
+            self.panels[obj.group].set_busy(cid)
+        self.link.send("EXEC", cid, *args.split())
+
+    def _on_execution(self, ex):
+        self._pending.pop(ex.id, None)
+        self.results.add(ex, self.log.name_of(ex.id))
+        obj = self.log.commands.get(ex.id) or self.log.stages.get(ex.id)
+        if obj:
+            self.panels[obj.group].show_result(ex)
+        if self._diag_queue and ex.id == self._diag_queue[0]:
+            self._diag_results.append(ex)
+            self._next_diag()
+
+    def run_all_diagnostics(self):
+        ids = [c.id for c in self.log.commands.values() if c.group == "diag"]
+        if not ids:
+            return
+        self._diag_queue = ids
+        self._diag_results = []
+        self.diag_summary.setText(tr("Diagnostyka w toku… 0/{n}", n=len(ids)))
+        self.diag_all_btn.setEnabled(False)
+        self.exec_command(ids[0])
+
+    def _next_diag(self):
+        done = self._diag_queue.pop(0) if self._diag_queue else None
+        if done and not any(r.id == done for r in self._diag_results):
+            self._diag_results.append(Execution(done, time.time(), time.time(), "fail", tr("brak odpowiedzi")))
+        if self._diag_queue:
+            n = len(self._diag_results) + len(self._diag_queue)
+            self.diag_summary.setText(tr("Diagnostyka w toku… {k}/{n}", k=len(self._diag_results), n=n))
+            self.exec_command(self._diag_queue[0])
+            return
+        cnt = {s: sum(1 for r in self._diag_results if r.status == s) for s in ("ok", "warn", "fail")}
+        col = T.C_BAD if cnt["fail"] else (T.C_WARN if cnt["warn"] else T.C_OK)
+        self.diag_summary.setText(f"<b style='color:{col}'>" + tr("{ok} OK · {warn} WARN · {fail} FAIL", **cnt) + "</b>")
+        self.diag_all_btn.setEnabled(self.link.connected)
+
+    def _tick(self):
+        self.refresh_stats()
+        t, i = self._samples()
+
+        def q_text(t0, t1):
+            if not len(t) or t[-1] < t1 + 0.3:       # samples of that window still arriving
+                return None if self.get_device() and self.get_device().connected else "—"
+            return _ua_h(charge(t, i, t0, t1))
+        self.results.update_charges(q_text)
+        now = time.time()
+        for cid, ts in list(self._pending.items()):     # commands that never answered
+            if now - ts > 20:
+                self._pending.pop(cid)
+                ex = Execution(cid, ts, now, "fail", tr("brak odpowiedzi w ciągu 20 s"), [], "")
+                self.log.executions.append(ex)
+                self._on_execution(ex)
+
+    def clear_results(self):
+        self.log.clear_results()
+        self.results.clear_all()
+        self.data_view.update([], self.log.name_of)
+
+    def export_results(self):
+        name = f"dps150_mcu_results_{datetime.now():%Y%m%d_%H%M%S}.csv"
+        path, _ = QFileDialog.getSaveFileName(self, tr("Eksport CSV"), name, "CSV (*.csv)")
+        if not path:
+            return
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f, delimiter=";")
+            w.writerow(["end_time", "id", "name", "args", "status", "duration_ms", "charge", "msg"])
+            for ex, nm, q in reversed(self.results.entries):
+                w.writerow([datetime.fromtimestamp(ex.t1).isoformat(timespec="milliseconds"), ex.id, nm, ex.args,
+                            ex.status, f"{(ex.t1 - ex.t0) * 1000:.0f}", q or "", ex.msg])
+            w.writerow([])
+            w.writerow(["time", "source", "key", "value", "unit"])
+            for p in self.log.data:
+                w.writerow([datetime.fromtimestamp(p.t).isoformat(timespec="milliseconds"), p.source, p.key,
+                            p.value, p.unit])
 
     def _color(self, sid):
         if sid not in self._colors:
@@ -405,8 +570,11 @@ class McuTab(AutomationTab):
                 it.setData(Qt.UserRole, sid)
                 self.table.setItem(r, c, it)
             col = self._color(sid) if not sid.startswith("_") else T.MUTED
+            last = self.log.last_data.get(sid, {})
+            last_txt = " · ".join(f"{k} {fmt_value(v, u)}" for k, (v, u) in list(last.items())[:4])
             cell = QLabel(f"<b style='color:{col}'>{_html(name)}</b>"
-                          + (f"<br><span style='color:{T.MUTED}; font-size:8.5pt'>{_html(desc)}</span>" if desc else ""))
+                          + (f"<br><span style='color:{T.MUTED}; font-size:8.5pt'>{_html(desc)}</span>" if desc else "")
+                          + (f"<br><span style='color:{T.C_TEAL}; font-size:8.5pt'>{_html(last_txt)}</span>" if last_txt else ""))
             cell.setWordWrap(True)
             cell.setContentsMargins(6, 3, 6, 3)
             cell.setToolTip(f"<b>{_html(name)}</b><br>{_html(desc)}<br><i>id: {sid}</i>")
@@ -555,6 +723,7 @@ class McuTab(AutomationTab):
                 w.writerow([iv.stage, st.name if st else "", f"{iv.t0:.3f}", f"{iv.t1:.3f}", f"{iv.t1 - iv.t0:.3f}", iv.n])
 
     def shutdown(self):
+        self._diag_queue.clear()
         self.disconnect_link()
 
 

@@ -536,6 +536,52 @@ EN: dict[str, str] = {
         'full state',
     ' · tryb DEMO':
         ' · DEMO mode',
+    'Najnowsza wartość każdej wielkości zwróconej przez firmware (komendy i etapy cyklu)':
+        'Latest value of every quantity returned by the firmware (commands and duty-cycle stages)',
+    'Wykres:':
+        'Chart:',
+    'Wielkość liczbowa do pokazania na wykresie w czasie':
+        'Numeric quantity to plot over time',
+    'Wykonaj komendę na urządzeniu':
+        'Run the command on the device',
+    'Kiedy komenda zakończyła się':
+        'When the command finished',
+    'Komenda':
+        'Command',
+    'Nazwa komendy lub etapu':
+        'Command or stage name',
+    'Arg.':
+        'Args',
+    'Argumenty wysłane z komendą':
+        'Arguments sent with the command',
+    'Status':
+        'Status',
+    'OK / WARN / FAIL zgłoszone przez firmware':
+        'OK / WARN / FAIL reported by the firmware',
+    'Trwało':
+        'Took',
+    'Czas od BEGIN do END':
+        'Time from BEGIN to END',
+    'Ładunek':
+        'Charge',
+    'Ładunek zużyty przez cały układ w czasie komendy (z pomiarów zasilacza)':
+        "Charge used by the whole circuit during the command (from the supply's measurements)",
+    'Dane':
+        'Data',
+    'Wartości zwrócone przez komendę (DATA)':
+        'Values returned by the command (DATA)',
+    'Komunikat':
+        'Message',
+    'Komunikat firmware (msg)':
+        'Firmware message (msg)',
+    'Źródło':
+        'Source',
+    'Wartość':
+        'Value',
+    'Odebrano':
+        'Received',
+    'Argumenty komendy: {a}':
+        'Command arguments: {a}',
     'Zdarzenia MCU':
         'MCU events',
     'Test wybiórczy zakończony – prąd bazowy {b}':
@@ -594,18 +640,36 @@ EN: dict[str, str] = {
         'Copies the table and the battery result to the clipboard',
     'Zapisz tabelę etapów i listę zdarzeń z czasami':
         'Save the stage table and the list of events with timestamps',
+    '⚡ Energia':
+        '⚡ Energy',
+    'Etapy cyklu pracy: czas, prąd, ładunek, udział i kalkulator baterii':
+        'Duty-cycle stages: time, current, charge, share and battery calculator',
+    'Usuwa historię wyników i zebrane dane':
+        'Clears the result history and collected data',
+    'Zapisz historię wyników razem z danymi':
+        'Save the result history together with the data',
+    '📋 Wyniki':
+        '📋 Results',
+    'Historia wykonanych komend i etapów: status, czas, koszt energii, dane':
+        'History of executed commands and stages: status, time, energy cost, data',
     'Log z mikrokontrolera z czasem odbioru. Linie protokołu #DPS są wyróżnione.':
         'Log from the microcontroller with the time of reception. #DPS protocol lines are highlighted.',
+    '⌨ Log':
+        '⌨ Log',
+    'Surowy log z UART mikrokontrolera':
+        "Raw log from the microcontroller's UART",
     'Witam się z MCU…':
         'Saying hello to the MCU…',
     'Połączenie z MCU przerwane':
         'MCU connection lost',
+    'Diagnostyka w toku… 0/{n}':
+        'Diagnostics running… 0/{n}',
+    'Eksport CSV':
+        'Export CSV',
     'Pomiar bazowy ({s} s)…':
         'Baseline ({s} s)…',
     'Podsumowanie skopiowane do schowka':
         'Summary copied to the clipboard',
-    'Eksport CSV':
-        'Export CSV',
     '👋 Przywitaj':
         '👋 Say hello',
     '↻ Tryb normalny':
@@ -630,8 +694,6 @@ EN: dict[str, str] = {
         'Mean current',
     'Średni prąd całego układu w czasie etapu. ⚠ – etap krótszy niż ~250 ms, wynik przybliżony (zasilacz mierzy ~11 razy na sekundę)':
         'Mean current of the whole circuit during the stage. ⚠ – stage shorter than ~250 ms, approximate result (the supply measures ~11 times per second)',
-    'Ładunek':
-        'Charge',
     'Ładunek zużyty przez jedno wykonanie etapu (cały układ)':
         'Charge used by one execution of the stage (whole circuit)',
     'Δ vs baza':
@@ -652,20 +714,50 @@ EN: dict[str, str] = {
         'Stages on chart',
     'Kopiuj podsumowanie':
         'Copy summary',
+    '▶ Etapy':
+        '▶ Stages',
+    'Uruchamianie pojedynczych etapów cyklu na żądanie, z parametrami':
+        'Run single duty-cycle stages on demand, with parameters',
+    'Firmware nie zgłosił etapów (#DPS STAGE …).':
+        'The firmware reported no stages (#DPS STAGE …).',
+    '🩺 Diagnostyka':
+        '🩺 Diagnostics',
+    'Testy podzespołów zgłoszone przez firmware (status OK / WARN / FAIL)':
+        'Component tests reported by the firmware (status OK / WARN / FAIL)',
+    'Firmware nie zgłosił komend diagnostycznych (#DPS CMD … diag …).':
+        'The firmware reported no diagnostic commands (#DPS CMD … diag …).',
+    '📏 Pomiary':
+        '📏 Measurements',
+    'Komendy zbierające dane i pomiary z układu':
+        'Commands that collect data and measurements from the circuit',
+    'Firmware nie zgłosił komend pomiarowych (#DPS CMD … data …).':
+        'The firmware reported no measurement commands (#DPS CMD … data …).',
+    '🔧 Serwis':
+        '🔧 Service',
+    'Komendy serwisowe: informacje o urządzeniu, liczniki, restart':
+        'Service commands: device info, counters, restart',
+    'Firmware nie zgłosił komend serwisowych (#DPS CMD … maint …).':
+        'The firmware reported no service commands (#DPS CMD … maint …).',
+    'Wyczyść wyniki':
+        'Clear results',
     '🧪 Demo – wirtualne MCU':
         '🧪 Demo – virtual MCU',
     'Rozłącz MCU':
         'Disconnect MCU',
     'Połączono: {d} · firmware {f}':
         'Connected: {d} · firmware {f}',
+    'Brak MCU':
+        'No MCU',
+    'Połącz się z MCU i przywitaj – firmware musi przesłać listę komend.':
+        'Connect to the MCU and say hello – the firmware has to send its command list.',
+    'Diagnostyka w toku… {k}/{n}':
+        'Diagnostics running… {k}/{n}',
     '≈ {h} h ({d} dni)':
         '≈ {h} h ({d} days)',
     'Średnio {i} · {life}':
         'Average {i} · {life}',
     'Sesja {s} · {n} wykonań etapów · średni prąd zmierzony {i}':
         'Session {s} · {n} stage executions · measured mean current {i}',
-    'Brak MCU':
-        'No MCU',
     'Połącz się z MCU i przywitaj – firmware musi przesłać listę etapów.':
         'Connect to the MCU and say hello – the firmware has to send its stage list.',
     'Wyjście wyłączone':
@@ -676,8 +768,16 @@ EN: dict[str, str] = {
         'Stage {s}: {k}/{n}',
     'Podsumowanie zużycia – {d}':
         'Energy summary – {d}',
+    'Wykonuje po kolei wszystkie komendy diagnostyczne i podsumowuje wynik':
+        'Runs all diagnostic commands one after another and summarises the result',
     'Brak odpowiedzi na HELLO – czy firmware używa protokołu #DPS i prędkość się zgadza?':
         'No answer to HELLO – does the firmware use the #DPS protocol and does the baud rate match?',
+    'brak odpowiedzi':
+        'no answer',
+    '{ok} OK · {warn} WARN · {fail} FAIL':
+        '{ok} OK · {warn} WARN · {fail} FAIL',
+    'brak odpowiedzi w ciągu 20 s':
+        'no answer within 20 s',
     '💤 Uśpienie':
         '💤 Sleep',
     'Okresy SLEEP zgłoszone przez firmware':
@@ -690,6 +790,8 @@ EN: dict[str, str] = {
         'rest',
     'Etap {s}: brak odpowiedzi (MCU zrestartował się lub nie zna etapu)':
         'Stage {s}: no answer (the MCU restarted or does not know the stage)',
+    '▶ Uruchom wszystkie diagnostyki':
+        '▶ Run all diagnostics',
     'Wirtualne MCU wymaga zasilacza w trybie Demo.':
         'The virtual MCU needs the supply in Demo mode.',
     'DPS-150 mini':

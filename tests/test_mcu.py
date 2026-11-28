@@ -87,3 +87,34 @@ def test_command_mode_is_left_out_of_the_duty_cycle():
     log.feed(parse_line("#DPS OK CYCLE", 20))               # back to the duty cycle
     s = summarize(log, t, i)
     assert abs(s.span_s - (29.9 - 10)) < 0.2
+
+
+def test_commands_data_and_results():
+    log = EventLog()
+    feed = lambda line, t: log.feed(parse_line(line, t))  # noqa: E731
+    feed('#DPS CMD i2c_probe diag "I2C probe" "Scan the bus" args=""', 0)
+    feed('#DPS CMD adc data "ADC read" "Read an analog pin" args="pin"', 0)
+    feed('#DPS STAGE env "Environment" "BME280 read"', 0)
+    assert log.commands["adc"].group == "data" and log.commands["adc"].args == "pin"
+    # duty-cycle stage reporting data – statistics interval + latest value, not an error result
+    feed("#DPS BEGIN env", 1.0)
+    feed("#DPS DATA env temp 23.4 °C", 1.05)
+    iv = feed("#DPS END env", 1.1)
+    assert iv.stage == "env" and log.last_data["env"]["temp"] == (23.4, "°C")
+    assert not log.executions
+    # command executed on request: an Execution with status, message, data and arguments
+    feed('#DPS HI "node"', 2.0)
+    log.note_exec("i2c_probe", "")
+    feed("#DPS BEGIN i2c_probe", 2.1)
+    feed("#DPS DATA i2c_probe devices 0", 2.2)
+    ex = feed('#DPS END i2c_probe status=warn msg="no devices found"', 2.3)
+    assert ex.status == "warn" and ex.msg == "no devices found" and ex.data[0].value == 0.0
+    log.note_exec("adc", "34")
+    feed("#DPS BEGIN adc", 3.0)
+    feed("#DPS DATA adc mv 1650 mV", 3.01)
+    ex = feed("#DPS END adc status=ok", 3.02)
+    assert ex.args == "34" and ex.data[0].unit == "mV"
+    # RUN loops (n > 1) of the selective test are not results
+    feed("#DPS BEGIN env", 4.0)
+    assert feed("#DPS END env n=25", 6.0) is None or len(log.executions) == 2
+    assert len(log.executions) == 2

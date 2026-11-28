@@ -3,14 +3,17 @@
 The MCU firmware describes itself over a UART, so the app needs no
 knowledge of the firmware (see docs/mcu_protocol.md and examples/esp32_mcu_events).
 
-    PC  → MCU   #DPS HELLO 1.2.0              greeting, switches the MCU to command mode
-                #DPS RUN <stage> <ms>          run a stage repeatedly for <ms>, then END … n=<count>
+    PC  → MCU   #DPS HELLO 1.3.0              greeting, switches the MCU to command mode
+                #DPS EXEC <id> [args…]         run a command (or a stage) once
+                #DPS RUN <stage> <ms> [args…]  run a stage repeatedly for <ms>, then END … n=<count>
                 #DPS IDLE                      stay awake doing nothing (baseline)
                 #DPS SLEEP <ms>                deep sleep
                 #DPS CYCLE                     back to the firmware's normal duty cycle
     MCU → PC    #DPS HI "<device>" fw=<ver> stages=<n>
-                #DPS STAGE <id> "<name>" "<description>"
-                #DPS BEGIN <id>  /  #DPS END <id> [n=<count>]
+                #DPS STAGE <id> "<name>" "<description>" [args="<hint>"]
+                #DPS CMD <id> diag|data|maint "<name>" "<description>" [args="<hint>"]
+                #DPS BEGIN <id>  /  #DPS DATA <id> <key> <value> [<unit>]
+                #DPS END <id> [n=<count>] [status=ok|warn|fail] [msg="<text>"]
                 #DPS SLEEP <ms>  /  #DPS BOOT [reason=<n>]  /  #DPS OK <cmd>  /  #DPS ERR "<text>"
 
 Every received line is time-stamped with the PC clock – the same clock that
@@ -141,11 +144,27 @@ class McuLink:
 
 
 # ----------------------------------------------------------------------------- event log
+GROUPS = ("diag", "data", "maint")      # command groups announced with #DPS CMD
+STATUSES = ("ok", "warn", "fail")
+
+
 @dataclass
 class Stage:
     id: str
     name: str = ""
     desc: str = ""
+    args: str = ""      # parameters accepted when run on demand (EXEC <id> <args>)
+    group: str = "stage"
+
+
+@dataclass
+class Command:
+    """A command the firmware offers outside its duty cycle (#DPS CMD)."""
+    id: str
+    group: str          # diag | data | maint
+    name: str = ""
+    desc: str = ""
+    args: str = ""      # free-form hint, e.g. "pin" or "interval_ms"
 
 
 @dataclass
@@ -157,19 +176,62 @@ class Interval:
 
 
 @dataclass
+class DataPoint:
+    t: float
+    source: str          # stage / command id
+    key: str
+    value: object        # float when numeric, otherwise str
+    unit: str = ""
+
+
+@dataclass
+class Execution:
+    """One run of a command or stage with its outcome (#DPS BEGIN … DATA … END status=…)."""
+    id: str
+    t0: float
+    t1: float
+    status: str = "ok"
+    msg: str = ""
+    data: list = field(default_factory=list)     # DataPoint
+    args: str = ""
+
+
+def _number(v: str):
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
+@dataclass
 class EventLog:
     device: str = ""
     fw: str = ""
     stages: dict = field(default_factory=dict)        # id -> Stage (definition order kept)
-    intervals: list = field(default_factory=list)     # closed BEGIN/END pairs
+    commands: dict = field(default_factory=dict)      # id -> Command
+    intervals: list = field(default_factory=list)     # closed BEGIN/END pairs of the duty cycle
     sleeps: list = field(default_factory=list)        # (t0, t1) announced sleeps
     boots: list = field(default_factory=list)
     excluded: list = field(default_factory=list)       # (t0, t1) windows left out of the accounting
     command_since: float | None = None                 # command mode (HELLO..CYCLE) is not the duty cycle
+    executions: list = field(default_factory=list)     # Execution – commands and on-demand stage runs
+    data: list = field(default_factory=list)           # every DataPoint received
+    last_data: dict = field(default_factory=dict)      # id -> {key: (value, unit)}
     _open: dict = field(default_factory=dict)
+    _open_data: dict = field(default_factory=dict)     # id -> [DataPoint] collected between BEGIN and END
+    _exec_args: dict = field(default_factory=dict)     # id -> args of a pending EXEC
 
-    def feed(self, m: McuMessage) -> Interval | None:
-        """Apply a message; returns a newly closed interval (for live drawing)."""
+    def name_of(self, sid: str) -> str:
+        obj = self.stages.get(sid) or self.commands.get(sid)
+        return obj.name if obj and obj.name else sid
+
+    def note_exec(self, sid: str, args: str):
+        """Remember the arguments of a command the app just sent (shown with its result)."""
+        self._exec_args[sid] = args
+
+    def feed(self, m: McuMessage):
+        """Apply a message. Returns a newly closed Interval (duty cycle, for live drawing),
+        an Execution (command / on-demand run with its outcome) or None."""
         if m.kind == "HI":
             self.device = m.args[0] if m.args else self.device
             self.fw = m.kv.get("fw", self.fw)
@@ -181,23 +243,50 @@ class EventLog:
                 self.command_since = None
         elif m.kind == "STAGE" and m.args:
             sid = m.args[0]
-            self.stages[sid] = Stage(sid, m.args[1] if len(m.args) > 1 else sid, m.args[2] if len(m.args) > 2 else "")
+            self.stages[sid] = Stage(sid, m.args[1] if len(m.args) > 1 else sid, m.args[2] if len(m.args) > 2 else "",
+                                     m.kv.get("args", ""))
+        elif m.kind == "CMD" and len(m.args) >= 2:
+            sid, group = m.args[0], m.args[1].lower()
+            self.commands[sid] = Command(sid, group if group in GROUPS else "diag",
+                                         m.args[2] if len(m.args) > 2 else sid,
+                                         m.args[3] if len(m.args) > 3 else "", m.kv.get("args", ""))
         elif m.kind == "BEGIN" and m.args:
             sid = m.args[0]
-            self.stages.setdefault(sid, Stage(sid, sid))
+            if sid not in self.commands:
+                self.stages.setdefault(sid, Stage(sid, sid))
             self._open[sid] = m.t
+            self._open_data[sid] = []
+        elif m.kind == "DATA" and len(m.args) >= 3:
+            sid, key = m.args[0], m.args[1]
+            dp = DataPoint(m.t, sid, key, _number(m.args[2]), m.args[3] if len(m.args) > 3 else "")
+            self.data.append(dp)
+            self.last_data.setdefault(sid, {})[key] = (dp.value, dp.unit)
+            if sid in self._open_data:
+                self._open_data[sid].append(dp)
         elif m.kind == "END" and m.args:
             sid = m.args[0]
             t0 = self._open.pop(sid, None)
-            if t0 is not None and m.t > t0:
-                try:
-                    n = max(1, int(m.kv.get("n", 1)))
-                except ValueError:
-                    n = 1
-                iv = Interval(sid, t0, m.t, n)
-                if self.command_since is None:      # stages run on command are not duty-cycle statistics
-                    self.intervals.append(iv)
+            points = self._open_data.pop(sid, [])
+            if t0 is None or m.t <= t0:
+                return None
+            try:
+                n = max(1, int(m.kv.get("n", 1)))
+            except ValueError:
+                n = 1
+            status = m.kv.get("status", "ok").lower()
+            status = status if status in STATUSES else "warn"
+            msg = m.kv.get("msg", "")
+            is_command = sid in self.commands
+            if self.command_since is None and not is_command:
+                iv = Interval(sid, t0, m.t, n)          # duty-cycle stage
+                self.intervals.append(iv)
+                if status != "ok" or msg:               # a stage that reports a problem is a result too
+                    self.executions.append(Execution(sid, t0, m.t, status, msg, points))
                 return iv
+            if n == 1 or is_command:                    # RUN loops of the selective test are not results
+                ex = Execution(sid, t0, m.t, status, msg, points, self._exec_args.pop(sid, ""))
+                self.executions.append(ex)
+                return ex
         elif m.kind == "SLEEP" and m.args:
             try:
                 self.sleeps.append((m.t, m.t + float(m.args[0]) / 1000.0))
@@ -206,6 +295,7 @@ class EventLog:
         elif m.kind == "BOOT":
             self.boots.append(m.t)
             self._open.clear()
+            self._open_data.clear()
             if self.sleeps and self.sleeps[-1][1] > m.t:       # woke up early: trim the sleep
                 self.sleeps[-1] = (self.sleeps[-1][0], m.t)
         return None
@@ -216,8 +306,14 @@ class EventLog:
         self.boots.clear()
         self.excluded.clear()
         self._open.clear()
+        self._open_data.clear()
         if self.command_since is not None:      # a new session starts inside command mode
             self.command_since = time.time()
+
+    def clear_results(self):
+        self.executions.clear()
+        self.data.clear()
+        self.last_data.clear()
 
 
 # ----------------------------------------------------------------------------- accounting
