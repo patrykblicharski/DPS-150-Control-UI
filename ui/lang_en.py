@@ -1308,4 +1308,8 @@ EN: dict[str, str] = {
         'Instead of a single Li-ion cell',
     'Taśmy LED, wentylatory, przekaźniki 12 V':
         'LED strips, fans, 12 V relays',
+    'Odpowiedź urządzenia: komunikat i zwrócone wartości (można zaznaczyć i skopiować)':
+        'Device answer: message and returned values (can be selected and copied)',
+    '(brak zwróconych danych)':
+        '(no data returned)',
 }

@@ -398,12 +398,13 @@ class McuTab(AutomationTab):
         if msg.kind == "HI":
             self._hello_timer.stop()
             self.dev_lbl.setText(tr("Połączono: {d} · firmware {f}", d=self.log.device, f=self.log.fw or "?"))
-        elif msg.kind == "STAGE":
-            self.panels["stage"].set_commands(self.log.stages.values())
-            self.refresh_stats()
-        elif msg.kind == "CMD":
+        if msg.kind in ("STAGE", "CMD"):
+            # every panel filters its own group out of the full list (stages + commands)
+            items = list(self.log.stages.values()) + list(self.log.commands.values())
             for p in self.panels.values():
-                p.set_commands(self.log.commands.values())
+                p.set_commands(items)
+            if msg.kind == "STAGE":
+                self.refresh_stats()
         elif msg.kind == "DATA":
             self.data_view.update(self.log.data, self.log.name_of)
         elif msg.kind == "ERR" and self._diag_queue:

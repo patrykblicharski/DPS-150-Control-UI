@@ -4,14 +4,14 @@ from __future__ import annotations
 from datetime import datetime
 
 import pyqtgraph as pg
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from . import theme as T
 from .i18n import tr
-from .widgets import with_tip
+from .widgets import mono_font, with_tip
 
 STATUS_COLORS = {"ok": T.C_OK, "warn": T.C_WARN, "fail": T.C_BAD}
 STATUS_ICONS = {"ok": "✓", "warn": "!", "fail": "✗"}
@@ -76,8 +76,11 @@ class CommandPanel(QWidget):
             card.setObjectName("cmdrow")
             card.setStyleSheet(f"QFrame#cmdrow {{ background: {T.PANEL_2}; border: 1px solid {T.BORDER}; border-radius: 8px; }}"
                                f"QLabel {{ background: transparent; }}")
-            cl = QHBoxLayout(card)
-            cl.setContentsMargins(10, 6, 8, 6)
+            outer = QVBoxLayout(card)
+            outer.setContentsMargins(10, 6, 8, 8)
+            outer.setSpacing(6)
+            cl = QHBoxLayout()
+            outer.addLayout(cl)
             text = QLabel(f"<b>{html(c.name)}</b><br><span style='color:{T.MUTED}; font-size:8.5pt'>{html(c.desc)}</span>")
             text.setWordWrap(True)
             text.setToolTip(f"<b>{html(c.name)}</b><br>{html(c.desc)}<br><i>id: {c.id}</i>")
@@ -89,9 +92,9 @@ class CommandPanel(QWidget):
                 args.setMaximumWidth(140)
                 with_tip(args, tr("Argumenty komendy: {a}", a=c.args))
                 cl.addWidget(args)
-            result = QLabel("")
-            result.setMinimumWidth(130)
-            result.setWordWrap(True)
+            result = QLabel("")                 # short status in the header row
+            result.setMinimumWidth(80)
+            result.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             cl.addWidget(result)
             run = with_tip(QPushButton("▶"), tr("Wykonaj komendę na urządzeniu"))
             run.setFixedWidth(40)
@@ -99,17 +102,45 @@ class CommandPanel(QWidget):
             if args is not None:
                 args.returnPressed.connect(run.click)
             cl.addWidget(run)
+            # full-width response, shown after the first answer and sized to its number of lines
+            out = QPlainTextEdit()
+            out.setReadOnly(True)
+            out.setFont(mono_font(9, False))
+            out.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+            out.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            out.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            with_tip(out, tr("Odpowiedź urządzenia: komunikat i zwrócone wartości (można zaznaczyć i skopiować)"))
+            out.hide()
+            outer.addWidget(out)
             self.grid.addWidget(card, r, 0)
-            self.rows[c.id] = {"result": result, "run": run}
+            self.rows[c.id] = {"result": result, "run": run, "out": out}
+
+    MAX_LINES = 14      # taller answers scroll inside the field
 
     def show_result(self, ex):
         row = self.rows.get(ex.id)
         if not row:
             return
         col = STATUS_COLORS.get(ex.status, T.MUTED)
-        detail = ex.msg or fmt_data(ex.data, 2)
-        row["result"].setText(f"<b style='color:{col}'>{STATUS_ICONS.get(ex.status, '?')} {ex.status.upper()}</b>"
-                              f"<br><span style='color:{T.MUTED}; font-size:8.5pt'>{html(detail)}</span>")
+        row["result"].setText(f"<b style='color:{col}'>{STATUS_ICONS.get(ex.status, '?')} {ex.status.upper()}</b>")
+        head = datetime.fromtimestamp(ex.t1).strftime("%H:%M:%S")
+        head += f" · {(ex.t1 - ex.t0) * 1000:.0f} ms"
+        if ex.args:
+            head += f" · args: {ex.args}"
+        lines = [head]
+        if ex.msg:
+            lines.append(ex.msg)
+        width = max((len(p.key) for p in ex.data), default=0)
+        lines += [f"{p.key.ljust(width)} = {fmt_value(p.value, p.unit)}" for p in ex.data]
+        if len(lines) == 1:
+            lines.append(tr("(brak zwróconych danych)"))
+        out = row["out"]
+        out.setPlainText("\n".join(lines))
+        out.setStyleSheet(f"QPlainTextEdit {{ background: {T.BG}; border: 1px solid {T.mix(col, T.BORDER, 0.45)};"
+                          f" border-left: 3px solid {col}; border-radius: 6px; padding: 2px 6px; }}")
+        lh = out.fontMetrics().lineSpacing()
+        out.setFixedHeight(min(len(lines), self.MAX_LINES) * lh + 14)
+        out.show()
 
     def set_busy(self, cid: str):
         row = self.rows.get(cid)
@@ -205,6 +236,7 @@ class DataView(QWidget):
         self.plot = pg.PlotWidget(axisItems={"bottom": pg.DateAxisItem(orientation="bottom")})
         self.plot.showGrid(x=True, y=True, alpha=0.15)
         self.plot.setMinimumHeight(160)
+        self.plot.getAxis("left").enableAutoSIPrefix(False)   # firmware units ("mV") must not become "kmV"
         self.curve = self.plot.plot(pen=pg.mkPen(T.C_TEAL, width=2), symbol="o", symbolSize=5,
                                     symbolBrush=T.C_TEAL, symbolPen=None)
         lay.addWidget(self.plot, 1)
