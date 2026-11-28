@@ -271,6 +271,11 @@ class McuRecorder(QWidget):
     # ---------------------------------------------------------------- activities in
     def _activity(self, key: tuple, name: str, marks: bool = True) -> Activity:
         a = self.acts.get(key)
+        if a is not None and a.name != name:        # e.g. a stage seen before HELLO brought its name
+            a.name = name
+            self._filling = True
+            a.item.setText(0, name)
+            self._filling = False
         if a is None:
             a = Activity(key, name, COLORS[len(self.acts) % len(COLORS)], show_marks=marks and self.all_marks.isChecked())
             it = QTreeWidgetItem([name, "0", ""])
@@ -519,6 +524,8 @@ class McuRecorder(QWidget):
             y = np.array([p[1] for p in pts])
             if sk in a.bools:               # steps: the state holds until the next reading
                 x, y = np.repeat(x, 2)[1:], np.repeat(y, 2)[:-1]
+            # a constant value must not collapse the axis into identical tick labels
+            pl.setLimits(minYRange=max(float(np.max(np.abs(y))) * 0.02, 1e-3))
             item = pl.plot(x, y, pen=pg.mkPen(col, width=1.8), symbol=None if sk in a.bools else "o",
                            symbolSize=6, symbolBrush=col, symbolPen=None, name=f"{a.name} · {sk[0]}")
             self._items.append((pl, item))

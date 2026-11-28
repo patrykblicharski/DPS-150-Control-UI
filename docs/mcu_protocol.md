@@ -13,11 +13,13 @@ current and its energy cost.
 ## Wiring
 
 ```
-USB-UART converter (3.3 V logic)        ESP32 DevKit (example uses Serial2)
-        RX  <-------------------------  GPIO17 (TX2)
-        TX  ------------------------->  GPIO16 (RX2)
+USB-UART converter (3.3 V logic)        ESP32 DevKit (example: UART0, the programming port)
+        RX  <-------------------------  GPIO1 (TX0)
+        TX  ------------------------->  GPIO3 (RX0)
         GND <------------------------>  GND
         3V3 / 5V   not connected!
+        DTR ------------------------->  GPIO0   (optional: automatic flashing)
+        RTS ------------------------->  EN      (optional: automatic reset)
 
 DPS-150 +  ------------------------->  5V (or 3V3 at <= 3.6 V)
 DPS-150 -  ------------------------->  GND
@@ -25,7 +27,17 @@ DPS-150 -  ------------------------->  GND
 
 * Power the board **only from the DPS-150**. A converter supply pin or the board's
   own USB cable would feed current that the supply does not see.
-* Use a converter with **3.3 V logic** – ESP32 pins are not 5 V tolerant.
+* Use a converter with **3.3 V logic** – ESP32 pins are not 5 V tolerant. Converters
+  with a 5V / 3V3 jumper must have it fitted (3V3): without it some of them take their
+  supply parasitically from the board's TX line – they then drop off USB on every reset
+  and add a few mA to the measured current.
+* On UART0 the same converter also **flashes the board** while it stays powered by the
+  supply: hold BOOT, tap EN (or switch the supply's output off and on), release BOOT,
+  then `pio run -t upload --upload-port COMx`. Without RTS wired to EN, start the new
+  firmware with EN or a power cycle of the output. The ROM boot messages after every
+  reset appear in the app's log; they are ignored by the protocol.
+* `LINK_ON_UART0 0` in the example moves the link to Serial2 (GPIO17 TX2 / GPIO16 RX2)
+  if UART0 is needed for something else.
 * Without the supply the tab still works as a plain diagnostic console – only the
   energy figures stay empty.
 
@@ -129,7 +141,7 @@ from a µA meter or the datasheet in the battery calculator.
 [`examples/esp32_mcu_events/dps150_link.h`](../examples/esp32_mcu_events/dps150_link.h) is header-only:
 
 ```cpp
-Dps150Link dps(Serial2);          // not "link" – that name clashes with POSIX link()
+Dps150Link dps(Serial);           // UART0; not "link" – that name clashes with POSIX link()
 
 void readEnv(const char *args) {                  // stage: args "" in the duty cycle
   dps.data("temp", bme.readTemperature(), "°C");

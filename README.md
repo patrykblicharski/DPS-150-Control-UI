@@ -181,7 +181,7 @@ static const Dps150Command CMDS[] = {                       // id, group, name, 
   {"adc", "data", "ADC read", "Voltage on an ADC1 pin in mV", "pin", readAdc},
   {"reboot", "maint", "Reboot", "Restart the microcontroller", "", reboot},
 };
-Dps150Link dps(Serial2);
+Dps150Link dps(Serial);        // UART0 – the same converter also flashes the board
 dps.begin("Garden node", "1.4", STAGES, 2, CMDS, 3);
 dps.run("bme280");      // duty cycle: BEGIN, readBme280(""), END
 dps.poll();             // serve HELLO / EXEC / RUN / IDLE / CYCLE / SLEEP from the app
@@ -192,9 +192,10 @@ dps.poll();             // serve HELLO / EXEC / RUN / IDLE / CYCLE / SLEEP from 
 
 The demo mode includes a virtual sensor node, so the tab can be tried without hardware.
 
-Verified on a real ESP32 DevKit (FTDI converter on Serial2, board powered at 5 V by the DPS-150): the app read the four
-stages from the firmware, measured an average of 27 mA for the duty cycle (CPU 41 mA, LED 54 mA, awake idle 46 mA,
-deep sleep ~16 mA including the DevKit's regulator and LED) and the selective test resolved a 16 ms I²C scan at
+Verified on a real ESP32 DevKit (USB-UART converter on UART0 – it also flashes the board – and the board powered at 5 V
+by the DPS-150): the app read the four stages from the firmware, measured an average of 27 mA for the duty cycle (CPU
+41 mA, LED 54 mA, awake idle 46 mA, deep sleep ~12.6 mA including the DevKit's regulator and LED; a converter without
+its 3V3 jumper fed itself from the board's TX line and added ~3.5 mA) and the selective test resolved a 16 ms I²C scan at
 +7.2 mA above the idle baseline.
 
 <img src="docs/screenshots/11_mcu_real_esp32.png" alt="Real ESP32 duty cycle with stage regions" width="900">

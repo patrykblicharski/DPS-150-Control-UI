@@ -51,3 +51,16 @@ def test_repeats_gather_per_arguments_and_only_while_recording():
     assert ("s", ("exec", "adc", "34"), ("gpio34", "mV")) in rec.plots
     rec.stop()
     rec.close()
+
+
+def test_entry_takes_the_name_announced_later():
+    _app()
+    t = time.time()
+    rec = McuRecorder(lambda: __import__("numpy").zeros((0, 4)))
+    rec.start()
+    rec.add_interval(Interval("cpu", t, t + 0.8), "cpu")              # duty cycle before HELLO: only the id
+    rec.add_interval(Interval("cpu", t + 5, t + 5.8), "CPU compute")
+    a = rec.acts[("cycle", "cpu")]
+    assert a.name == "↻ CPU compute" and a.item.text(0) == "↻ CPU compute" and len(a.events) == 2
+    rec.stop()
+    rec.close()

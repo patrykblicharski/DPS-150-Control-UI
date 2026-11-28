@@ -1,10 +1,16 @@
 // DPS-150 Control – instrumented ESP32 example for the "MCU" tab.
 //
-// The link UART is Serial2 (RX2 = GPIO16, TX2 = GPIO17). Connect a 3.3 V USB-UART
-// converter:  converter RX <- GPIO17,  converter TX -> GPIO16,  GND <-> GND.
+// Link UART (LINK_ON_UART0):
+//   1 (default) – UART0, the programming port: converter RX <- TX0 (GPIO1),
+//       converter TX -> RX0 (GPIO3), GND <-> GND. The same converter then flashes
+//       the board too: hold BOOT, tap EN, release BOOT, then `pio run -t upload
+//       --upload-port COMx` (or wire DTR -> GPIO0 and RTS -> EN for automatic reset).
+//       The ROM boot messages after a reset show up in the app's log – harmless.
+//   0 – Serial2 (RX2 = GPIO16, TX2 = GPIO17): converter RX <- GPIO17, TX -> GPIO16.
 // Do NOT connect the converter's 3V3/5V pin and keep the board's own USB cable
 // unplugged – the board must be powered only by the DPS-150 (5V pin), otherwise
-// the measured current is wrong.
+// the measured current is wrong (with the USB cable in, its USB-UART chip would
+// also fight the converter on UART0).
 //
 // Normal duty cycle: every stage once, then deep sleep. Saying HELLO from the app
 // switches to command mode (stages and commands on demand); CYCLE switches back.
@@ -17,7 +23,8 @@
 
 #define USE_WIFI_SCAN 0          // 1 only with an antenna on the ESP32-WROOM-32U connector!
 #define LED_PIN 2
-#define LINK_RX 16
+#define LINK_ON_UART0 1
+#define LINK_RX 16               // Serial2 pins (LINK_ON_UART0 0)
 #define LINK_TX 17
 static const uint32_t CYCLE_SLEEP_MS = 3000;
 
@@ -25,7 +32,8 @@ RTC_DATA_ATTR bool rtcCommandMode = false;
 RTC_DATA_ATTR uint32_t rtcBoots = 0;
 static bool rebootPending = false;
 
-Dps150Link dps(Serial2);
+static HardwareSerial &linkPort = LINK_ON_UART0 ? Serial : Serial2;
+Dps150Link dps(linkPort);
 
 static uint32_t argMs(const char *args, uint32_t def) {   // "" -> default, "1500" -> 1500
   return (args && *args) ? strtoul(args, nullptr, 10) : def;
@@ -189,7 +197,10 @@ static const Dps150Command CMDS[] = {
 void setup() {
   rtcBoots++;
   pinMode(LED_PIN, OUTPUT);
-  Serial2.begin(115200, SERIAL_8N1, LINK_RX, LINK_TX);
+  if (LINK_ON_UART0)
+    linkPort.begin(115200);
+  else
+    linkPort.begin(115200, SERIAL_8N1, LINK_RX, LINK_TX);
   dps.begin("ESP32 DevKit events demo", "1.1", STAGES, sizeof(STAGES) / sizeof(STAGES[0]),
             CMDS, sizeof(CMDS) / sizeof(CMDS[0]));
   dps.setCommandMode(rtcCommandMode);
@@ -205,7 +216,7 @@ static void serve() {
   dps.poll();
   rtcCommandMode = dps.commandMode();
   if (rebootPending) {
-    Serial2.flush();
+    linkPort.flush();
     delay(50);
     ESP.restart();
   }
@@ -223,7 +234,7 @@ void loop() {
     if (dps.commandMode()) return;             // greeted in the middle of the cycle
   }
   dps.announceSleep(CYCLE_SLEEP_MS);
-  Serial2.flush();
+  linkPort.flush();
   esp_sleep_enable_timer_wakeup(CYCLE_SLEEP_MS * 1000ULL);
   esp_deep_sleep_start();
 }

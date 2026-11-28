@@ -31,7 +31,7 @@
 //   static const Dps150Command CMDS[] = {
 //     {"i2c_probe", "diag", "I2C probe", "Scan the bus", "", probeI2c},
 //   };
-//   Dps150Link dps(Serial2);                       // (not "link" – that clashes with POSIX link())
+//   Dps150Link dps(Serial);                        // (not "link" – that clashes with POSIX link())
 //   dps.begin("My node", "1.0", STAGES, 1, CMDS, 1);
 //   dps.run("bme280");                             // in the duty cycle: BEGIN, readBme280(""), END
 //   dps.poll();                                    // serve the app's commands (call often)
